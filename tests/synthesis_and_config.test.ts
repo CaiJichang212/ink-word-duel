@@ -98,5 +98,14 @@ describe('SynthesisEngine 1+1 merge & ★ Omni Ink wildcard', () => {
     expect(synth.tryMerge('吕', OMNI_WORD_ID)).toBe('品');
     expect(['众', '坐']).toContain(synth.tryMerge('从', OMNI_WORD_ID));
     expect(['昭', '沼']).toContain(synth.tryMerge('召', OMNI_WORD_ID));
+
+    // Full branch reachability: all 30 synthesized words can be produced via ★ candidate selection
+    const allReachable = new Set<string>();
+    for (const w of [...db.roots, ...db.synthesized]) {
+      for (const cand of synth.getOmniMergeCandidates(w.id)) {
+        allReachable.add(cand);
+      }
+    }
+    expect(allReachable.size).toBe(db.synthesized.length);
   });
 });

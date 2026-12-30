@@ -760,6 +760,7 @@ function runArenaChallengeMatch(
     side0Mode: 'MANUAL_PLAYER',
     side1Mode: useStagedProductionArena ? 'MANUAL_PLAYER' : 'NORMAL_AI',
     arenaDefenseUnits: useStagedProductionArena ? preset.units : undefined,
+    side0BonusStartingInk: useStagedProductionArena ? 2 : 0,
     enableRescueFreeze: false,
   });
   sim.drainEvents(() => {});

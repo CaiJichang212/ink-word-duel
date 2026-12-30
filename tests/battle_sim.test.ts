@@ -247,7 +247,7 @@ describe('BattleSim full 30 synthesized word skills verification', () => {
     const yaoHpBefore = shieldedEnemy.hp;
     deployWord(simFen, 0, '焚', 1);
     expect(shieldedEnemy.shield).toBe(500); // true damage bypasses shield!
-    expect(shieldedEnemy.hp).toBeCloseTo(yaoHpBefore - 620 * 1.2, 1);
+    expect(shieldedEnemy.hp).toBeCloseTo(yaoHpBefore - 590 * 1.2, 1);
 
     // 淡 dispels shield & frenzy, weakens ATK, and deals steam damage
     const simDan = createManualSim(109);
@@ -397,11 +397,11 @@ describe('BattleSim full 30 synthesized word skills verification', () => {
     for (let t = 0; t < 10; t++) simKun.step(100);
     expect(mover.y).toBe(startY); // rooted: cannot advance!
 
-    // 沼 applies poison DoT + slow, and chips commander when board empty
+    // 沼 applies independent poison DoT + slow (stacking with fire burnDps), and chips commander when board empty
     const simZhao3 = createManualSim(128);
     const poisoned = simZhao3.spawnUnitDirect('垚', 1, 1, 3.0)!;
     deployWord(simZhao3, 0, '沼', 1);
-    expect(poisoned.burnDps).toBe(75);
+    expect(poisoned.poisonDps).toBe(75);
     expect(poisoned.slowRatio).toBeCloseTo(0.45, 2);
     expect(poisoned.slowMs).toBe(5000);
 
@@ -485,5 +485,85 @@ describe('Gate 0 P0 fixes: side-isolated upgrades & staged arena defense', () =>
     expect(leftEnemy.burnMs).toBeGreaterThan(0);
     expect(rightEnemy1.burnMs).toBe(0);
     expect(rightEnemy2.burnMs).toBe(0);
+  });
+
+  it('Audit fixes: 焚 avoids empty-wood whiff, DoT/frenzy clear on expiry, siege hits base, AI holds spells in prep, and Overtime triggers 1-HP rescue', () => {
+    // 1. 焚 with distant ally wood on col 0 must NOT whiff when player aims at enemy on col 2
+    const simFenFix = createManualSim(801, false);
+    const farWood = simFenFix.spawnUnitDirect('木', 0, 0, 1.85)!;
+    const targetEnemy = simFenFix.spawnUnitDirect('垚', 1, 2, 3.75)!;
+    deployWord(simFenFix, 0, '焚', 2, 3.75);
+    expect(targetEnemy.hp).toBe(targetEnemy.maxHp - 590);
+    expect(farWood.active).toBe(true);
+
+    // 2. Poison & Fire stack independently and reset magnitude to 0 upon expiry/dispel
+    const simStatus = createManualSim(802, false);
+    const dummy = simStatus.spawnUnitDirect('垚', 1, 1, 3.0)!;
+    deployWord(simStatus, 0, '沼', 1, 3.0);
+    deployWord(simStatus, 0, '炎', 1);
+    expect(dummy.poisonDps).toBe(75);
+    expect(dummy.burnDps).toBe(60);
+    simStatus.skipPrepAndStartCombat();
+    for (let i = 0; i < 55; i++) simStatus.step(100);
+    expect(dummy.poisonMs).toBe(0);
+    expect(dummy.poisonDps).toBe(0);
+    expect(dummy.burnMs).toBe(0);
+    expect(dummy.burnDps).toBe(0);
+    // Subsequent Tier-1 火 must only apply 18 DPS, not inherit 75 DPS
+    deployWord(simStatus, 0, '火', 1);
+    expect(dummy.burnDps).toBe(18);
+
+    // 3. Siege catapult 吐 hits enemy commander when within range and unobstructed
+    const simSiege = createManualSim(803, false);
+    simSiege.spawnUnitDirect('吐', 0, 1, 2.35);
+    simSiege.skipPrepAndStartCombat();
+    for (let i = 0; i < 40; i++) simSiege.step(100);
+    expect(simSiege.sides[1].commanderHp).toBeLessThan(simSiege.sides[1].maxCommanderHp);
+
+    // 4. AI does not waste spells at t=0ms of Wave 1 PREP
+    const simAiPrep = new BattleSim(db, {
+      seed: 804,
+      side0Mode: 'MANUAL_PLAYER',
+      side1Mode: 'NORMAL_AI',
+      enableRescueFreeze: false,
+    });
+    let prepSpellCount = 0;
+    simAiPrep.drainEvents((ev) => {
+      if (ev.type === SimEventType.SPELL_CAST && ev.side === 1) prepSpellCount++;
+    });
+    expect(prepSpellCount).toBe(0);
+
+    // 5. Wave 5 end enters Overtime Sudden Death and triggers 1-HP RESCUE_FREEZE instead of bypassing rescue
+    const simOt = createManualSim(805, true);
+    simOt.sides[0].commanderHp = 600;
+    simOt.sides[1].commanderHp = 900;
+    let sawRescueInOvertime = false;
+    for (let step = 0; step < 1500 && simOt.phase !== MatchPhase.FINISHED; step++) {
+      if (simOt.phase === MatchPhase.PREP) {
+        simOt.skipPrepAndStartCombat();
+      } else if (simOt.phase === MatchPhase.RESCUE_FREEZE) {
+        sawRescueInOvertime = true;
+        expect(simOt.isOvertime).toBe(true);
+        expect(simOt.sides[0].commanderHp).toBe(1);
+        simOt.declineRescue(0);
+        break;
+      } else {
+        simOt.step(100);
+      }
+      simOt.drainEvents(() => {});
+    }
+    expect(sawRescueInOvertime).toBe(true);
+  });
+
+  it('Omni Ink ★ supports full branching selection and enforces per-match limit', () => {
+    const sim = createManualSim(806, false);
+    expect(sim.grantOmniInk(0)).toBeGreaterThanOrEqual(0);
+    expect(sim.grantOmniInk(0)).toBeGreaterThanOrEqual(0);
+    expect(sim.grantOmniInk(0)).toBe(-1); // capped at MAX_OMNI_PER_MATCH = 2
+
+    sim.sides[0].bench = ['林', OMNI_WORD_ID];
+    expect(sim.synth.getOmniMergeCandidates('林')).toEqual(expect.arrayContaining(['焚', '森']));
+    expect(sim.mergeBenchSlots(0, 1, 0, '森')).toBe('森');
+    expect(sim.sides[0].bench).toEqual(['森']);
   });
 });
