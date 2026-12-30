@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-web/
+*.tsbuildinfo
+
+# Test & coverage
+coverage/
+.vitest/
+
+# Cocos Creator generated directories
+library/
+local/
+temp/
+profiles/
+build/
+
+# Uncompressed raw source art & previews (production WebP/MP3 assets live in assets/)
+raw_assets/*
+!raw_assets/asset_qa_report.json
+
+# Python (font subsetting tool)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
