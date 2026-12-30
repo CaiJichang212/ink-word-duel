@@ -12,96 +12,262 @@
   <body>
     <div id="app-desk">
       <main id="game-stage" class="xuan-paper">
-        <!-- 顶部 15%：敌方主帅将印与波次信息 -->
-        <header id="top-hud" class="hud-panel top-hud">
-          <div class="hud-row">
-            <div class="commander-badge enemy-badge">
-              <span class="seal-chip enemy-seal">敌帅</span>
-              <div class="hp-group">
-                <div class="hp-header">
-                  <span id="stage-title" class="stage-title">首局演武 · 新手引导</span>
-                  <span id="enemy-hp-text" class="hp-num">1500 / 1500</span>
-                </div>
-                <div class="hp-track">
-                  <div id="enemy-hp-fill" class="hp-fill enemy-fill" style="width: 100%"></div>
+        <!-- ================================================================ -->
+        <!-- 场景 1：水墨大营首页（双一级入口 + 墨玉俸禄动态翻倍 + 千字兵谱入口） -->
+        <!-- ================================================================ -->
+        <section id="home-screen" class="home-screen hidden" aria-label="水墨大营首页">
+          <header class="home-top-bar">
+            <div class="scholar-rank-box">
+              <span id="home-rank-badge" class="scholar-chip">初执墨客</span>
+              <span id="home-stage-text" class="home-stage-text">第 1 关</span>
+            </div>
+            <div class="home-resource-row">
+              <div class="jade-pill" title="墨玉：用于在《千字兵谱》研习强化汉字属性">
+                <span class="jade-dot">玉</span>
+                <span id="home-jade-count">80</span>
+              </div>
+              <button id="btn-home-theme" class="icon-pill theme-pill" title="切换深色/浅色模式">夜</button>
+              <button id="btn-home-mute" class="icon-pill" title="静音/开启音效">音</button>
+            </div>
+          </header>
+
+          <div class="home-mult-strip">
+            <span id="home-active-mult" class="mult-tag">活跃第 1 天 · 视频墨玉 1.5 倍</span>
+            <button id="btn-home-tutorial" class="mini-link">重温 15s 演武</button>
+          </div>
+
+          <!-- 待领俸禄与战利品墨玉动态翻倍栏 -->
+          <div id="home-jade-banner" class="home-jade-banner">
+            <div class="jade-banner-info">
+              <span id="home-claim-title" class="jade-banner-title">今日翰林俸禄待领</span>
+              <span id="home-claim-amount" class="jade-banner-num">+50 墨玉</span>
+            </div>
+            <div class="jade-banner-btns">
+              <button id="btn-claim-normal" class="ink-btn ghost-btn compact-btn">
+                <span class="btn-main">一倍入库</span>
+              </button>
+              <button id="btn-claim-ad" class="ink-btn ad-btn compact-btn">
+                <span id="btn-claim-ad-main" class="btn-main">视频领 75 玉</span>
+                <span id="btn-claim-ad-sub" class="btn-sub">1.5x 动态加成</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 品牌主视觉卷轴区 -->
+          <div class="home-hero-crest">
+            <div class="crest-seal">墨兵</div>
+            <h1 class="home-main-title">一字千军</h1>
+            <p class="home-slogan">十母拆合 · 落墨成兵 · 楚河决印</p>
+          </div>
+
+          <!-- 首页并列双一级大入口（对齐 2027 微信 IAA 好友互动规范） -->
+          <div class="home-primary-entries">
+            <button id="btn-home-campaign" class="primary-plaque campaign-plaque">
+              <span class="plaque-tag">主线推图</span>
+              <span class="plaque-title">破阵闯关</span>
+              <span id="home-campaign-sub" class="plaque-sub">挑战第 1 阵 · 初试锋芒</span>
+            </button>
+            <button id="btn-home-arena" class="primary-plaque arena-plaque">
+              <span class="plaque-tag">好友互动</span>
+              <span class="plaque-title">设擂斗字</span>
+              <span id="home-arena-sub" class="plaque-sub">30墨守阵：林·土·口</span>
+            </button>
+          </div>
+
+          <!-- 底部《千字兵谱》图鉴养成总入口 -->
+          <footer class="home-bottom-bar">
+            <button id="btn-open-codex" class="codex-entry-btn">
+              <div class="codex-entry-left">
+                <span class="codex-icon">谱</span>
+                <div class="codex-entry-texts">
+                  <span class="codex-entry-title">《千字兵谱》名帖与墨玉研习</span>
+                  <span id="home-codex-progress" class="codex-entry-sub">已点亮 2 / 30 帖 · 升阶强化我军</span>
                 </div>
               </div>
+              <span id="home-codex-reddot" class="reddot-badge">2</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- 外围子面板 A：《千字兵谱》30 字图鉴、拓印领玉与单字升阶 -->
+        <!-- ================================================================ -->
+        <section id="codex-panel" class="full-subpanel hidden" aria-label="千字兵谱面板">
+          <header class="subpanel-header">
+            <div>
+              <h2 class="subpanel-title">《千字兵谱》三十名帖</h2>
+              <span id="codex-header-sub" class="subpanel-sub">已点亮 2/30 帖（每闯 3 关或实战合出即点亮）</span>
             </div>
-            <div class="top-tools">
-              <button id="btn-theme" class="icon-pill theme-pill" title="切换深色/浅色模式" aria-pressed="false">夜</button>
-              <button id="btn-mute" class="icon-pill" title="静音/开启音效" aria-pressed="false">音</button>
-              <button id="btn-debug-toggle" class="icon-pill debug-pill" title="展开调试抽屉">调</button>
+            <div class="subpanel-right">
+              <span class="jade-pill"><span class="jade-dot">玉</span><span id="codex-jade-count">80</span></span>
+              <button id="btn-close-codex" class="icon-pill" title="关闭千字兵谱">×</button>
             </div>
-          </div>
+          </header>
 
-          <div class="wave-bar">
-            <span id="wave-status" class="wave-status">第 1 / 5 波 · 备战拆合 10.0s</span>
-            <span id="forecast-pill" class="forecast-pill">按住字块即可预览 1+1 合成</span>
-            <button id="btn-skip-tut" class="mini-link hidden">跳过引导</button>
-          </div>
-        </header>
+          <div class="codex-roots-strip" id="codex-roots-strip"></div>
+          <div class="codex-grid" id="codex-grid"></div>
 
-        <!-- 引导提示横幅（独立置于棋盘上方，零遮挡第 0 行敌阵） -->
-        <div id="guide-banner" class="guide-banner hidden">
-          <span id="guide-text">按住【火】拖到另一【火】上 → 合出【炎】</span>
-        </div>
-
-        <!-- 中部 50%：3×5 楚河汉界水墨棋盘 -->
-        <section id="battlefield-shell" class="battlefield-shell">
-          <div id="shake-root" class="shake-root">
-            <canvas id="battle-canvas"></canvas>
-            <!-- 青铜龙纹镇纸砸屏演出浮层 -->
-            <div id="paperweight-slam-layer" class="paperweight-slam-layer hidden"></div>
-            <!-- 法术大字印章浮层 -->
-            <div id="spell-banner-layer" class="spell-banner-layer"></div>
+          <div class="codex-detail-card" id="codex-detail-card">
+            <div class="codex-detail-top">
+              <div id="codex-detail-seal" class="codex-detail-seal">炎</div>
+              <div class="codex-detail-meta">
+                <div class="codex-detail-title-row">
+                  <span id="codex-detail-name" class="codex-detail-name">【炎】十字烈焰</span>
+                  <span id="codex-detail-role" class="role-chip spell">2阶 · 即发奇术</span>
+                </div>
+                <div id="codex-detail-recipe" class="codex-detail-recipe">合成兵法：火 + 火 → 炎</div>
+                <div id="codex-detail-stats" class="codex-detail-stats">研习 0/10 阶</div>
+              </div>
+            </div>
+            <p id="codex-detail-desc" class="codex-detail-desc"></p>
+            <div class="codex-detail-actions">
+              <button id="btn-codex-rubbing" class="ink-btn ad-btn hidden">
+                <span class="btn-main">初见拓印 · 领 +35 墨玉</span>
+              </button>
+              <button id="btn-codex-upgrade" class="ink-btn primary-btn">
+                <span id="btn-codex-upgrade-text" class="btn-main">消耗 70 墨玉 · 升至 1 阶</span>
+              </button>
+            </div>
           </div>
         </section>
 
-        <!-- 底部 35%：我方主帅、墨滴、砚台手牌与 IAA 操作区 -->
-        <footer id="bottom-deck" class="bottom-deck">
-          <div class="ally-row">
-            <div class="commander-badge ally-badge">
-              <span class="seal-chip ally-seal">我帅</span>
-              <div class="hp-group">
-                <div class="hp-header">
-                  <span class="ally-label">我方将印</span>
-                  <span id="ally-hp-text" class="hp-num">1500 / 1500</span>
-                </div>
-                <div class="hp-track">
-                  <div id="ally-hp-fill" class="hp-fill ally-fill" style="width: 100%"></div>
+        <!-- ================================================================ -->
+        <!-- 外围子面板 B：【设擂斗字】30 墨力 3×2 五字残阵布防与分享 -->
+        <!-- ================================================================ -->
+        <section id="arena-panel" class="full-subpanel hidden" aria-label="设擂斗字面板">
+          <header class="subpanel-header">
+            <div>
+              <h2 class="subpanel-title">【设擂斗字】三十墨残阵</h2>
+              <span class="subpanel-sub">分 2 波集结迎敌 · 驻防享主场固守增益 · 破擂赏 +45 玉</span>
+            </div>
+            <button id="btn-close-arena" class="icon-pill" title="关闭设擂面板">×</button>
+          </header>
+
+          <div class="arena-budget-bar">
+            <span id="arena-budget-text" class="arena-budget-num">守擂墨力 12 / 30 · 阵位 3 / 5</span>
+            <span id="arena-picked-hint" class="arena-picked-hint">当前执子：【林 · 6墨】</span>
+          </div>
+
+          <div class="arena-board-wrap">
+            <div class="arena-row-hint">敌军大营（后排炮塔/辅助推荐位 · y=4.15）</div>
+            <div id="arena-grid" class="arena-grid"></div>
+            <div class="arena-row-hint">楚河前线（前锋肉盾/步兵推荐位 · y=3.35）</div>
+          </div>
+
+          <div class="arena-palette-header">点选已解锁驻场汉字（1阶3墨 · 2阶6墨 · 3阶10墨，即发符策不驻空阵）</div>
+          <div id="arena-palette" class="arena-palette"></div>
+
+          <footer class="arena-actions">
+            <button id="btn-arena-selftest" class="ink-btn ghost-btn">
+              <span class="btn-main">自我验阵</span>
+              <span class="btn-sub">免损耗试玩破阵</span>
+            </button>
+            <button id="btn-arena-share" class="ink-btn cinnabar-btn">
+              <span class="btn-main">保存残阵 · 复制战书链接</span>
+              <span class="btn-sub">生成 &lt;500B 分享链接邀友破阵</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- 场景 2：主战斗画面（9:16 竖屏单手 1+1 拆合与即时楚河交锋） -->
+        <!-- ================================================================ -->
+        <div id="battle-screen" class="battle-screen">
+          <!-- 顶部 15%：敌方主帅将印与真实波次情报预告 -->
+          <header id="top-hud" class="hud-panel top-hud">
+            <div class="hud-row">
+              <div class="commander-badge enemy-badge">
+                <span class="seal-chip enemy-seal">敌帅</span>
+                <div class="hp-group">
+                  <div class="hp-header">
+                    <span id="stage-title" class="stage-title">首局演武 · 新手引导</span>
+                    <span id="enemy-hp-text" class="hp-num">1500 / 1500</span>
+                  </div>
+                  <div class="hp-track">
+                    <div id="enemy-hp-fill" class="hp-fill enemy-fill" style="width: 100%"></div>
+                  </div>
                 </div>
               </div>
+              <div class="top-tools">
+                <button id="btn-go-home" class="icon-pill" title="返回水墨大营">营</button>
+                <button id="btn-recipe-book" class="icon-pill" title="局内兵谱配方速查">谱</button>
+                <button id="btn-theme" class="icon-pill theme-pill" title="切换深色/浅色模式" aria-pressed="false">夜</button>
+                <button id="btn-mute" class="icon-pill" title="静音/开启音效" aria-pressed="false">音</button>
+                <button id="btn-debug-toggle" class="icon-pill debug-pill" title="展开调试抽屉">调</button>
+              </div>
             </div>
-            <div class="ink-meter" title="当前可用抽字墨滴">
-              <span class="ink-drop-icon">墨</span>
-              <span id="ink-count" class="ink-count">5</span>
-              <span id="double-badge" class="double-badge hidden">沓×2</span>
+
+            <div class="wave-bar">
+              <span id="wave-status" class="wave-status">第 1 / 5 波 · 备战 10.0s</span>
+              <span id="forecast-pill" class="forecast-pill">按住字块即可预览 1+1 合成</span>
+              <button id="btn-skip-tut" class="mini-link hidden">跳过引导</button>
             </div>
+          </header>
+
+          <!-- 引导提示横幅（独立置于棋盘上方，零遮挡第 0 行敌阵） -->
+          <div id="guide-banner" class="guide-banner hidden">
+            <span id="guide-text">按住【火】拖到另一【火】上 → 合出【炎】</span>
           </div>
 
-          <!-- 砚台备战槽（5~7 格） -->
-          <div id="bench-tray" class="bench-tray" aria-label="砚台备战合成槽"></div>
+          <!-- 中部 50%：3×5 楚河汉界水墨棋盘 -->
+          <section id="battlefield-shell" class="battlefield-shell">
+            <div id="shake-root" class="shake-root">
+              <canvas id="battle-canvas"></canvas>
+              <!-- 青铜龙纹镇纸砸屏演出浮层 -->
+              <div id="paperweight-slam-layer" class="paperweight-slam-layer hidden"></div>
+              <!-- 法术大字印章浮层 -->
+              <div id="spell-banner-layer" class="spell-banner-layer"></div>
+              <!-- 点选手牌时的零抖动战术属性/进阶速览浮条 -->
+              <div id="tile-inspect-bar" class="tile-inspect-bar hidden"></div>
+            </div>
+          </section>
 
-          <!-- 主操按钮 + IAA 模拟入口 -->
-          <div class="action-grid">
-            <button id="btn-draw" class="ink-btn primary-btn">
-              <span class="btn-main">抽字墨池</span>
-              <span class="btn-sub">消耗 1 墨滴</span>
-            </button>
-            <button id="btn-skip-prep" class="ink-btn combat-btn">
-              <span class="btn-main">击鼓出击</span>
-              <span class="btn-sub">提前开战</span>
-            </button>
-            <button id="btn-ad-omni" class="ink-btn ad-btn">
-              <span class="btn-main">★ 万能墨滴</span>
-              <span class="btn-sub">激励视频模拟</span>
-            </button>
-            <button id="btn-ad-expand" class="ink-btn ad-btn">
-              <span class="btn-main">扩充砚台</span>
-              <span class="btn-sub">7 格 + 2 墨</span>
-            </button>
-          </div>
-        </footer>
+          <!-- 底部 35%：我方主帅、墨滴、砚台手牌与 IAA 操作区 -->
+          <footer id="bottom-deck" class="bottom-deck">
+            <div class="ally-row">
+              <div class="commander-badge ally-badge">
+                <span class="seal-chip ally-seal">我帅</span>
+                <div class="hp-group">
+                  <div class="hp-header">
+                    <span class="ally-label">我方将印</span>
+                    <span id="ally-hp-text" class="hp-num">1500 / 1500</span>
+                  </div>
+                  <div class="hp-track">
+                    <div id="ally-hp-fill" class="hp-fill ally-fill" style="width: 100%"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="ink-meter" title="当前可用抽字墨滴">
+                <span class="ink-drop-icon">墨</span>
+                <span id="ink-count" class="ink-count">6</span>
+                <span id="double-badge" class="double-badge hidden">沓×2</span>
+              </div>
+            </div>
+
+            <!-- 砚台备战槽（5~8 格，带兵/盾/塔/符/策角色徽标） -->
+            <div id="bench-tray" class="bench-tray" aria-label="砚台备战合成槽"></div>
+
+            <!-- 主操按钮 + IAA 模拟入口 -->
+            <div class="action-grid">
+              <button id="btn-draw" class="ink-btn primary-btn">
+                <span class="btn-main">抽字墨池</span>
+                <span class="btn-sub">消耗 1 墨滴</span>
+              </button>
+              <button id="btn-skip-prep" class="ink-btn combat-btn">
+                <span class="btn-main">击鼓出击</span>
+                <span class="btn-sub">提前开战</span>
+              </button>
+              <button id="btn-ad-omni" class="ink-btn ad-btn">
+                <span class="btn-main">★ 万能墨滴</span>
+                <span id="btn-ad-omni-sub" class="btn-sub">本局剩余 2/2</span>
+              </button>
+              <button id="btn-ad-expand" class="ink-btn ad-btn">
+                <span class="btn-main">扩充砚台</span>
+                <span class="btn-sub">7 格 + 2 墨</span>
+              </button>
+            </div>
+          </footer>
+        </div>
 
         <!-- 拖拽浮层与新手虚线手势层 -->
         <svg id="guide-svg" class="guide-svg" aria-hidden="true">
@@ -121,6 +287,23 @@
           <circle id="guide-dot" class="guide-dot hidden" r="7"></circle>
         </svg>
         <div id="drag-ghost-layer" class="drag-ghost-layer"></div>
+
+        <!-- ★ 万能墨滴多分支合成：松手弹出的轻量“二选一/多选一字帖气泡” -->
+        <div id="omni-choice-backdrop" class="omni-choice-backdrop hidden"></div>
+        <div id="omni-choice-popover" class="omni-choice-popover hidden" role="dialog" aria-label="选择神来之笔合成字帖">
+          <div id="omni-choice-title" class="omni-choice-title">神来之笔 · 择一化字</div>
+          <div id="omni-choice-list" class="omni-choice-list"></div>
+        </div>
+
+        <!-- 玩家向局内《兵谱速查》浮层（一键查 30 配方与兵/符定位） -->
+        <aside id="recipe-quick-sheet" class="recipe-quick-sheet hidden" aria-label="局内兵谱速查">
+          <div class="debug-header">
+            <span>《千字兵谱》1+1 配方与兵符速查</span>
+            <button id="btn-recipe-close" class="icon-pill">×</button>
+          </div>
+          <p class="quick-sheet-tip">按住砚台字块即可高亮伙伴；【兵/盾/塔】驻场作战，【符/策】松手即发。</p>
+          <div id="player-recipe-list" class="player-recipe-list"></div>
+        </aside>
 
         <!-- 濒死 1 血【镇纸护印】弹窗 -->
         <div id="rescue-modal" class="modal-backdrop hidden">
@@ -148,13 +331,37 @@
           <div class="modal-card settle-card">
             <div id="settle-stamp" class="cinnabar-stamp">大捷</div>
             <h2 id="settle-subtitle" class="modal-title">破阵成功 · 敌帅印碎</h2>
+            <div id="settle-jade-reward" class="settle-jade-reward">+30 墨玉已入待领战利品</div>
             <div id="settle-stats" class="settle-stats"></div>
             <div class="modal-actions">
               <button id="btn-next-match" class="ink-btn cinnabar-btn">
                 <span class="btn-main" id="btn-next-label">进入下一关</span>
               </button>
-              <button id="btn-replay-match" class="ink-btn ghost-btn">
-                <span class="btn-main">再战本关</span>
+              <div class="modal-sub-row">
+                <button id="btn-replay-match" class="ink-btn ghost-btn">
+                  <span class="btn-main">再战本阵</span>
+                </button>
+                <button id="btn-settle-home" class="ink-btn ghost-btn">
+                  <span class="btn-main">返回水墨大营</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 好友分享链接点入时的【接下战书】弹窗 -->
+        <div id="arena-challenge-modal" class="modal-backdrop hidden">
+          <div class="modal-card">
+            <div class="bronze-emblem">好友设擂战书</div>
+            <h2 id="arena-challenge-title" class="modal-title">墨客擂主 邀你破阵！</h2>
+            <p id="arena-challenge-desc" class="modal-desc"></p>
+            <div class="modal-actions">
+              <button id="btn-accept-challenge" class="ink-btn cinnabar-btn">
+                <span class="btn-main">立即挥毫破阵</span>
+                <span class="btn-sub">开局获赠 +2 破阵墨滴 · 破阵大捷赏 75 墨玉</span>
+              </button>
+              <button id="btn-dismiss-challenge" class="ink-btn ghost-btn">
+                <span class="btn-main">先入水墨大营整备</span>
               </button>
             </div>
           </div>
@@ -167,8 +374,9 @@
             <button id="btn-debug-close" class="icon-pill">×</button>
           </div>
           <div class="debug-section">
-            <label class="debug-label">关卡 / 导演模式</label>
+            <label class="debug-label">场景 / 导演模式</label>
             <div class="debug-btn-row">
+              <button class="debug-chip" data-stage="home">水墨大营</button>
               <button class="debug-chip" data-stage="tut">首局引导</button>
               <button class="debug-chip" data-stage="1">第1关·新手</button>
               <button class="debug-chip" data-stage="2">第2关·常规</button>
@@ -186,6 +394,7 @@
             <label class="debug-label">边界场景快捷触发</label>
             <div class="debug-btn-row">
               <button id="btn-debug-ink" class="debug-chip">+5 墨滴</button>
+              <button id="btn-debug-overtime" class="debug-chip accent">跳至加时死斗</button>
               <button id="btn-debug-rescue" class="debug-chip danger">触发 1 血镇纸</button>
               <button id="btn-debug-speed" class="debug-chip">速度: 1x</button>
             </div>
@@ -195,6 +404,9 @@
             <div id="debug-recipe-list" class="debug-recipe-list"></div>
           </div>
         </aside>
+
+        <!-- 全局非阻塞轻提示 -->
+        <div id="global-toast" class="global-toast hidden"></div>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>

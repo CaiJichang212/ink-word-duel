@@ -4,9 +4,11 @@ import {
   DirectorMode,
   MatchPhase,
   OMNI_WORD_ID,
+  RecipeEntry,
   SimEvent,
   SimEventType,
   UnitSlot,
+  WordConfig,
   WordsDatabase,
 } from '../../assets/scripts/core/BattleSim';
 import rawWordsDb from '../../assets/main_bundle/configs/words.json';
@@ -17,10 +19,17 @@ import {
   WebAssetPreloader,
   WebVfxKey,
 } from './assets';
+import {
+  ArenaFormationPayload,
+  BattleMatchKind,
+  computeUtf8ByteLength,
+  describeWordTacticalDetail,
+  getArchetypeRoleBadge,
+  getWordArenaInkCost,
+  WebProfileService,
+} from './profile';
 
 const WORDS_DB = rawWordsDb as unknown as WordsDatabase;
-const STORAGE_STAGE_KEY = 'ink_word_duel_web_stage_v1';
-const STORAGE_TUT_DONE_KEY = 'ink_word_duel_web_tut_v1';
 const STORAGE_THEME_KEY = 'ink_word_duel_theme_v1';
 
 type ThemeMode = 'light' | 'dark';
@@ -114,19 +123,88 @@ interface DragState {
   startY: number;
   curX: number;
   curY: number;
+  maxMovePx: number;
   ghostEl: HTMLDivElement;
   hoveredBenchSlot: number | null;
   hoveredBoardCol: number | null;
   hoveredBoardY: number | null;
 }
 
+const GLOBAL_SPELL_KEYS = new Set<string>([
+  'METEOR_ALL',
+  'DISPEL_WEAKEN_ALL',
+  'TEAM_SHIELD',
+  'FRENZY_ALL',
+  'CLEANSE_TEAM_HEAL',
+  'MINI_RALLY',
+  'DOUBLE_NEXT_DEPLOY',
+  'SOUL_RESURRECT',
+]);
+
+const AOE_CIRCLE_SPELL_KEYS = new Set<string>([
+  'DETONATE_WOOD',
+  'EXECUTE_GREATSWORD',
+  'ROOT_AOE',
+  'POISON_SWAMP',
+]);
+
 class InkWordDuelWebApp {
   private readonly sound = new WebInkSoundEngine();
   private readonly assets = new WebAssetPreloader();
+  private readonly baseWordMap = new Map<string, WordConfig>();
+  private readonly recipeByResult = new Map<string, RecipeEntry>();
   private sim!: BattleSim;
 
-  // DOM references
+  // Screen & outer-loop DOM references
   private readonly stageEl = document.getElementById('game-stage') as HTMLElement;
+  private readonly homeScreenEl = document.getElementById('home-screen') as HTMLElement;
+  private readonly battleScreenEl = document.getElementById('battle-screen') as HTMLElement;
+  private readonly codexPanelEl = document.getElementById('codex-panel') as HTMLElement;
+  private readonly arenaPanelEl = document.getElementById('arena-panel') as HTMLElement;
+  private readonly globalToastEl = document.getElementById('global-toast') as HTMLElement;
+
+  // Home HUD elements
+  private readonly homeRankBadgeEl = document.getElementById('home-rank-badge') as HTMLElement;
+  private readonly homeStageTextEl = document.getElementById('home-stage-text') as HTMLElement;
+  private readonly homeJadeCountEl = document.getElementById('home-jade-count') as HTMLElement;
+  private readonly homeActiveMultEl = document.getElementById('home-active-mult') as HTMLElement;
+  private readonly homeJadeBannerEl = document.getElementById('home-jade-banner') as HTMLElement;
+  private readonly homeClaimTitleEl = document.getElementById('home-claim-title') as HTMLElement;
+  private readonly homeClaimAmountEl = document.getElementById('home-claim-amount') as HTMLElement;
+  private readonly btnClaimAdMainEl = document.getElementById('btn-claim-ad-main') as HTMLElement;
+  private readonly btnClaimAdSubEl = document.getElementById('btn-claim-ad-sub') as HTMLElement;
+  private readonly homeCampaignSubEl = document.getElementById('home-campaign-sub') as HTMLElement;
+  private readonly homeArenaSubEl = document.getElementById('home-arena-sub') as HTMLElement;
+  private readonly homeCodexProgressEl = document.getElementById('home-codex-progress') as HTMLElement;
+  private readonly homeCodexReddotEl = document.getElementById('home-codex-reddot') as HTMLElement;
+  private readonly homeThemeBtn = document.getElementById('btn-home-theme') as HTMLButtonElement;
+  private readonly homeMuteBtn = document.getElementById('btn-home-mute') as HTMLButtonElement;
+
+  // Codex elements
+  private readonly codexHeaderSubEl = document.getElementById('codex-header-sub') as HTMLElement;
+  private readonly codexJadeCountEl = document.getElementById('codex-jade-count') as HTMLElement;
+  private readonly codexRootsStripEl = document.getElementById('codex-roots-strip') as HTMLElement;
+  private readonly codexGridEl = document.getElementById('codex-grid') as HTMLElement;
+  private readonly codexDetailSealEl = document.getElementById('codex-detail-seal') as HTMLElement;
+  private readonly codexDetailNameEl = document.getElementById('codex-detail-name') as HTMLElement;
+  private readonly codexDetailRoleEl = document.getElementById('codex-detail-role') as HTMLElement;
+  private readonly codexDetailRecipeEl = document.getElementById('codex-detail-recipe') as HTMLElement;
+  private readonly codexDetailStatsEl = document.getElementById('codex-detail-stats') as HTMLElement;
+  private readonly codexDetailDescEl = document.getElementById('codex-detail-desc') as HTMLElement;
+  private readonly btnCodexRubbingEl = document.getElementById('btn-codex-rubbing') as HTMLButtonElement;
+  private readonly btnCodexUpgradeEl = document.getElementById('btn-codex-upgrade') as HTMLButtonElement;
+  private readonly btnCodexUpgradeTextEl = document.getElementById('btn-codex-upgrade-text') as HTMLElement;
+
+  // Arena elements
+  private readonly arenaBudgetTextEl = document.getElementById('arena-budget-text') as HTMLElement;
+  private readonly arenaPickedHintEl = document.getElementById('arena-picked-hint') as HTMLElement;
+  private readonly arenaGridEl = document.getElementById('arena-grid') as HTMLElement;
+  private readonly arenaPaletteEl = document.getElementById('arena-palette') as HTMLElement;
+  private readonly arenaChallengeModalEl = document.getElementById('arena-challenge-modal') as HTMLElement;
+  private readonly arenaChallengeTitleEl = document.getElementById('arena-challenge-title') as HTMLElement;
+  private readonly arenaChallengeDescEl = document.getElementById('arena-challenge-desc') as HTMLElement;
+
+  // Battle DOM references
   private readonly shakeRootEl = document.getElementById('shake-root') as HTMLElement;
   private readonly canvas = document.getElementById('battle-canvas') as HTMLCanvasElement;
   private readonly ctx = this.canvas.getContext('2d')!;
@@ -134,6 +212,14 @@ class InkWordDuelWebApp {
   private readonly dragGhostLayerEl = document.getElementById('drag-ghost-layer') as HTMLElement;
   private readonly spellBannerLayerEl = document.getElementById('spell-banner-layer') as HTMLElement;
   private readonly paperweightSlamLayerEl = document.getElementById('paperweight-slam-layer') as HTMLElement;
+  private readonly tileInspectBarEl = document.getElementById('tile-inspect-bar') as HTMLElement;
+
+  private readonly omniChoiceBackdropEl = document.getElementById('omni-choice-backdrop') as HTMLElement;
+  private readonly omniChoicePopoverEl = document.getElementById('omni-choice-popover') as HTMLElement;
+  private readonly omniChoiceTitleEl = document.getElementById('omni-choice-title') as HTMLElement;
+  private readonly omniChoiceListEl = document.getElementById('omni-choice-list') as HTMLElement;
+  private readonly recipeQuickSheetEl = document.getElementById('recipe-quick-sheet') as HTMLElement;
+  private readonly playerRecipeListEl = document.getElementById('player-recipe-list') as HTMLElement;
 
   private readonly stageTitleEl = document.getElementById('stage-title') as HTMLElement;
   private readonly enemyHpTextEl = document.getElementById('enemy-hp-text') as HTMLElement;
@@ -153,6 +239,7 @@ class InkWordDuelWebApp {
   private readonly drawBtn = document.getElementById('btn-draw') as HTMLButtonElement;
   private readonly skipPrepBtn = document.getElementById('btn-skip-prep') as HTMLButtonElement;
   private readonly adOmniBtn = document.getElementById('btn-ad-omni') as HTMLButtonElement;
+  private readonly adOmniSubEl = document.getElementById('btn-ad-omni-sub') as HTMLElement;
   private readonly adExpandBtn = document.getElementById('btn-ad-expand') as HTMLButtonElement;
   private readonly themeBtn = document.getElementById('btn-theme') as HTMLButtonElement;
   private readonly muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
@@ -161,6 +248,7 @@ class InkWordDuelWebApp {
   private readonly settleModalEl = document.getElementById('settlement-modal') as HTMLElement;
   private readonly settleStampEl = document.getElementById('settle-stamp') as HTMLElement;
   private readonly settleSubtitleEl = document.getElementById('settle-subtitle') as HTMLElement;
+  private readonly settleJadeRewardEl = document.getElementById('settle-jade-reward') as HTMLElement;
   private readonly settleStatsEl = document.getElementById('settle-stats') as HTMLElement;
   private readonly nextLabelEl = document.getElementById('btn-next-label') as HTMLElement;
   private readonly replayBtnEl = document.getElementById('btn-replay-match') as HTMLButtonElement;
@@ -170,7 +258,15 @@ class InkWordDuelWebApp {
   private readonly debugSpeedBtn = document.getElementById('btn-debug-speed') as HTMLButtonElement;
   private readonly debugRecipeListEl = document.getElementById('debug-recipe-list') as HTMLElement;
 
-  // Game & visual state
+  // Game & outer-loop state
+  private activeScreen: 'HOME' | 'BATTLE' = 'BATTLE';
+  private matchKind: BattleMatchKind = 'CAMPAIGN';
+  private activeArenaChallenge: ArenaFormationPayload | null = null;
+  private incomingFriendArena: ArenaFormationPayload | null = null;
+  private selectedCodexWordId = '炎';
+  private arenaDraftCells: Array<string | null> = [null, null, null, null, null, null];
+  private selectedArenaPaletteWord = '林';
+
   private themeMode: ThemeMode = 'light';
   private currentStage = 1;
   private tutorialStep: TutorialStep = TutorialStep.INACTIVE;
@@ -181,6 +277,8 @@ class InkWordDuelWebApp {
   private deployCountThisMatch = 0;
   private settlementShown = false;
   private pendingTutorialSettleTimer: number | null = null;
+  private inspectHideTimer: number | null = null;
+  private toastHideTimer: number | null = null;
 
   // Canvas geometry
   private canvasW = 380;
@@ -210,19 +308,35 @@ class InkWordDuelWebApp {
   private drag: DragState | null = null;
 
   constructor() {
+    for (const w of WORDS_DB.roots) this.baseWordMap.set(w.id, w);
+    for (const w of WORDS_DB.synthesized) this.baseWordMap.set(w.id, w);
+    for (const r of WORDS_DB.recipes) this.recipeByResult.set(r.resultId, r);
+
     this.initTheme();
     this.initCanvasSize();
     this.bindUiEvents();
-    this.populateDebugTools();
+    this.populateDebugAndPlayerRecipes();
+    this.loadSavedDefenseToArenaDraft();
 
-    const savedStage = Number(localStorage.getItem(STORAGE_STAGE_KEY) || '1');
-    this.currentStage = Number.isFinite(savedStage) && savedStage >= 1 ? savedStage : 1;
+    this.currentStage = WebProfileService.getCurrentStage();
 
-    const tutDone = localStorage.getItem(STORAGE_TUT_DONE_KEY) === '1';
-    if (!tutDone) {
+    // 初始化一个保底 BattleSim 实例确保画布与 HUD 随时安全可用
+    this.sim = new BattleSim(WORDS_DB, {
+      seed: 2027001,
+      side0Mode: 'MANUAL_PLAYER',
+      side1Mode: 'STAGE1_EASY_AI',
+      enableRescueFreeze: false,
+    });
+    this.sim.drainEvents(() => {});
+
+    const incomingArena = this.detectIncomingArenaFromUrl();
+    if (incomingArena) {
+      this.showHomeScreen();
+      this.presentIncomingArenaModal(incomingArena);
+    } else if (!WebProfileService.isTutorialDone()) {
       this.startTutorialMatch();
     } else {
-      this.startStandardMatch(this.currentStage);
+      this.showHomeScreen();
     }
 
     window.addEventListener('resize', () => this.initCanvasSize());
@@ -230,7 +344,406 @@ class InkWordDuelWebApp {
   }
 
   // ==========================================================================
-  // 1. 局内初始化：15 秒首局冷启动引导 vs 标准波次对局
+  // 0. 水墨大营首页、《千字兵谱》与【设擂斗字】外围完整循环
+  // ==========================================================================
+
+  public showHomeScreen(): void {
+    this.resetVisualState();
+    this.activeScreen = 'HOME';
+    this.codexPanelEl.classList.add('hidden');
+    this.arenaPanelEl.classList.add('hidden');
+    this.homeScreenEl.classList.remove('hidden');
+    this.refreshHomeView();
+  }
+
+  private enterBattleScreen(): void {
+    this.activeScreen = 'BATTLE';
+    this.homeScreenEl.classList.add('hidden');
+    this.codexPanelEl.classList.add('hidden');
+    this.arenaPanelEl.classList.add('hidden');
+    this.arenaChallengeModalEl.classList.add('hidden');
+    this.initCanvasSize();
+    requestAnimationFrame(() => this.initCanvasSize());
+  }
+
+  private refreshHomeView(): void {
+    const profile = WebProfileService.getProfile();
+    const stage = WebProfileService.getCurrentStage();
+    this.currentStage = stage;
+    const rank = WebProfileService.resolveScholarRankTitle(stage);
+    const activeDays = WebProfileService.getActiveDaysCount();
+    const mult = WebProfileService.getDynamicAdMultiplier();
+    const unlocked = WebProfileService.syncAndGetUnlockedSynthesized(WORDS_DB);
+    const unclaimedCount = WebProfileService.getUnclaimedRubbingCount(WORDS_DB);
+    const upgradedCount = WebProfileService.getTotalUpgradedWordCount();
+
+    this.homeRankBadgeEl.textContent = rank;
+    this.homeStageTextEl.textContent = `第 ${stage} 关`;
+    this.homeJadeCountEl.textContent = String(profile.inkJade);
+    this.homeActiveMultEl.textContent = `活跃第 ${activeDays} 天 · 视频墨玉 ${mult} 倍`;
+
+    const { baseAmount, hasDailyStipend } = WebProfileService.getClaimableJadePool();
+    this.homeJadeBannerEl.classList.toggle('hidden', baseAmount <= 0);
+    if (baseAmount > 0) {
+      this.homeClaimTitleEl.textContent = hasDailyStipend
+        ? profile.pendingSettlementJade > 0
+          ? '今日翰林俸禄 + 破阵战利品'
+          : '今日翰林俸禄待领'
+        : '破阵待领战利品墨玉';
+      this.homeClaimAmountEl.textContent = `+${baseAmount} 墨玉`;
+      this.btnClaimAdMainEl.textContent = `视频领 ${Math.round(baseAmount * mult)} 玉`;
+      this.btnClaimAdSubEl.textContent = `${mult}x 动态加成`;
+    }
+
+    const modeTag = stage === 1 ? '新手试锋' : stage % 3 === 0 ? '近失劲敌' : '常规墨阵';
+    this.homeCampaignSubEl.textContent =
+      upgradedCount > 0
+        ? `第 ${stage} 阵(${modeTag}) · 已强化 ${upgradedCount} 字`
+        : `挑战第 ${stage} 阵 · ${modeTag}`;
+
+    const defWords = profile.savedDefenseUnits.map((u) => u.w).join('·') || '未布阵';
+    const defInk = profile.savedDefenseUnits.reduce((acc, u) => {
+      const c = this.baseWordMap.get(u.w);
+      return acc + (c ? getWordArenaInkCost(c.tier) : 0);
+    }, 0);
+    this.homeArenaSubEl.textContent = `${defInk}墨守阵：${defWords}`;
+
+    this.homeCodexProgressEl.textContent = `已点亮 ${unlocked.size} / ${WORDS_DB.synthesized.length} 帖 · 升阶强化我军`;
+    this.homeCodexReddotEl.textContent = String(unclaimedCount);
+    this.homeCodexReddotEl.classList.toggle('hidden', unclaimedCount <= 0);
+  }
+
+  private openCodexPanel(): void {
+    this.codexPanelEl.classList.remove('hidden');
+    this.renderCodexPanel();
+  }
+
+  private renderCodexPanel(): void {
+    const profile = WebProfileService.getProfile();
+    const unlocked = WebProfileService.syncAndGetUnlockedSynthesized(WORDS_DB);
+    const total = WORDS_DB.synthesized.length;
+    const stage = WebProfileService.getCurrentStage();
+    const remainToNext = 3 - ((stage - 1) % 3);
+
+    this.codexJadeCountEl.textContent = String(profile.inkJade);
+    this.codexHeaderSubEl.textContent =
+      unlocked.size >= total
+        ? `《千字兵谱》${total} 帖已尽数点亮！`
+        : `已点亮 ${unlocked.size}/${total} 帖（再闯 ${remainToNext} 关或实战合出解锁新帖）`;
+
+    // 顶部 10 母字根速查条（支持点选研习母字根！）
+    this.codexRootsStripEl.innerHTML = '';
+    for (const rootCfg of WORDS_DB.roots) {
+      const lv = WebProfileService.getWordLevel(rootCfg.id);
+      const chip = document.createElement('button');
+      chip.className = 'root-mini-chip';
+      if (this.selectedCodexWordId === rootCfg.id) chip.classList.add('active');
+      chip.textContent = lv > 0 ? `${rootCfg.id}+${lv}` : `母·${rootCfg.id}`;
+      chip.addEventListener('click', () => {
+        this.sound.playUiTapOrBounce(false);
+        this.selectedCodexWordId = rootCfg.id;
+        this.renderCodexPanel();
+      });
+      this.codexRootsStripEl.appendChild(chip);
+    }
+
+    // 30 合成汉字五列网格
+    this.codexGridEl.innerHTML = '';
+    for (const w of WORDS_DB.synthesized) {
+      const isUnlocked = unlocked.has(w.id);
+      const lv = WebProfileService.getWordLevel(w.id);
+      const hasDot = isUnlocked && !profile.claimedRubbingRewards.includes(w.id);
+      const role = getArchetypeRoleBadge(w.archetype);
+
+      const card = document.createElement('button');
+      card.className = `codex-card tier-${w.tier}`;
+      if (!isUnlocked) card.classList.add('locked');
+      if (this.selectedCodexWordId === w.id) card.classList.add('selected');
+
+      const charEl = document.createElement('span');
+      charEl.className = 'codex-card-char';
+      charEl.textContent = isUnlocked ? w.id : '？';
+      card.appendChild(charEl);
+
+      const subEl = document.createElement('span');
+      subEl.className = 'codex-card-sub';
+      subEl.textContent = isUnlocked ? (lv > 0 ? `+${lv}阶·${role.short}` : `${role.short}·${w.tagLabel}`) : '未拓印';
+      card.appendChild(subEl);
+
+      if (hasDot) {
+        const dot = document.createElement('span');
+        dot.className = 'codex-card-dot';
+        card.appendChild(dot);
+      }
+
+      card.addEventListener('click', () => {
+        this.sound.playUiTapOrBounce(false);
+        this.selectedCodexWordId = w.id;
+        this.renderCodexPanel();
+      });
+      this.codexGridEl.appendChild(card);
+    }
+
+    this.renderCodexDetailCard(unlocked);
+  }
+
+  private renderCodexDetailCard(unlocked: Set<string>): void {
+    const cfg = this.baseWordMap.get(this.selectedCodexWordId);
+    if (!cfg) return;
+    const profile = WebProfileService.getProfile();
+    const isRoot = cfg.tier === 1;
+    const isUnlocked = isRoot || unlocked.has(cfg.id);
+    const lv = WebProfileService.getWordLevel(cfg.id);
+    const mult = 1 + lv * WebProfileService.LEVEL_STAT_GROWTH;
+    const role = getArchetypeRoleBadge(cfg.archetype);
+    const recipe = this.recipeByResult.get(cfg.id);
+
+    this.codexDetailSealEl.textContent = isUnlocked ? cfg.id : '？';
+    this.codexDetailNameEl.textContent = isUnlocked
+      ? `【${cfg.id}】${cfg.name}`
+      : `【？】未拓印名帖 · ${cfg.tagLabel}`;
+    this.codexDetailRoleEl.textContent = `${cfg.tier}阶 · ${role.label}`;
+    this.codexDetailRoleEl.classList.toggle('spell', role.isSpell);
+
+    if (isRoot) {
+      const followups = WORDS_DB.recipes
+        .filter((r) => r.partA === cfg.id || r.partB === cfg.id)
+        .map((r) => `${r.partA}+${r.partB}→${r.resultId}`)
+        .join('、');
+      this.codexDetailRecipeEl.textContent = `基础母字根｜可衍生：${followups}`;
+    } else if (isUnlocked && recipe) {
+      this.codexDetailRecipeEl.textContent = `合成兵法：${recipe.partA} + ${recipe.partB} → ${cfg.id}`;
+    } else if (recipe) {
+      const unlockStage = WebProfileService.getMilestoneUnlockStage(WORDS_DB, cfg.id);
+      this.codexDetailRecipeEl.textContent = `拆字线索：${recipe.partA} + ？ → ？｜闯过第 ${unlockStage} 关或实战合出点亮`;
+    }
+
+    const bonusPct = Math.round(lv * WebProfileService.LEVEL_STAT_GROWTH * 100);
+    if (cfg.spawnCount > 0) {
+      this.codexDetailStatsEl.textContent = `研习 ${lv}/${WebProfileService.MAX_WORD_LEVEL} 阶(+${bonusPct}%)｜兵×${cfg.spawnCount} · 血 ${Math.round(cfg.hp * mult)} · 攻 ${Math.round(cfg.atk * mult)}`;
+    } else {
+      this.codexDetailStatsEl.textContent = `研习 ${lv}/${WebProfileService.MAX_WORD_LEVEL} 阶（技能威力 +${bonusPct}%）`;
+    }
+
+    this.codexDetailDescEl.textContent = isUnlocked
+      ? describeWordTacticalDetail(cfg, lv)
+      : '实战中通过 1+1 拆字合出该汉字，即可提前揭晓真容并领取 +35 墨玉拓印礼。';
+
+    const canClaimRubbing = !isRoot && isUnlocked && !profile.claimedRubbingRewards.includes(cfg.id);
+    this.btnCodexRubbingEl.classList.toggle('hidden', !canClaimRubbing);
+
+    if (!isUnlocked) {
+      this.btnCodexUpgradeEl.disabled = true;
+      this.btnCodexUpgradeTextEl.textContent = '点亮名帖后可研习';
+    } else if (lv >= WebProfileService.MAX_WORD_LEVEL) {
+      this.btnCodexUpgradeEl.disabled = true;
+      this.btnCodexUpgradeTextEl.textContent = '已臻化境（满阶）';
+    } else {
+      const cost = WebProfileService.getUpgradeCost(cfg.id, cfg.tier);
+      this.btnCodexUpgradeEl.disabled = profile.inkJade < cost;
+      this.btnCodexUpgradeTextEl.textContent = `消耗 ${cost} 墨玉 · 升至 ${lv + 1} 阶`;
+    }
+  }
+
+  private loadSavedDefenseToArenaDraft(): void {
+    this.arenaDraftCells.fill(null);
+    const saved = WebProfileService.getProfile().savedDefenseUnits;
+    for (const u of saved) {
+      const row = u.y >= 3.8 ? 0 : 1;
+      const col = Math.max(0, Math.min(2, u.c));
+      const idx = row * 3 + col;
+      const cfg = this.baseWordMap.get(u.w);
+      if (cfg && cfg.spawnCount > 0) {
+        this.arenaDraftCells[idx] = cfg.id;
+      }
+    }
+  }
+
+  private openArenaPanel(): void {
+    this.loadSavedDefenseToArenaDraft();
+    this.arenaPanelEl.classList.remove('hidden');
+    this.renderArenaPanel();
+  }
+
+  private computeArenaDraftUsage(): { usedInk: number; unitCount: number } {
+    let usedInk = 0;
+    let unitCount = 0;
+    for (const wid of this.arenaDraftCells) {
+      if (!wid) continue;
+      const cfg = this.baseWordMap.get(wid);
+      if (cfg) {
+        usedInk += getWordArenaInkCost(cfg.tier);
+        unitCount++;
+      }
+    }
+    return { usedInk, unitCount };
+  }
+
+  private renderArenaPanel(): void {
+    const unlocked = WebProfileService.syncAndGetUnlockedSynthesized(WORDS_DB);
+    const { usedInk, unitCount } = this.computeArenaDraftUsage();
+    const pickedCfg = this.baseWordMap.get(this.selectedArenaPaletteWord);
+
+    this.arenaBudgetTextEl.textContent = `守擂墨力 ${usedInk} / ${WebProfileService.ARENA_MAX_INK} · 阵位 ${unitCount} / ${WebProfileService.ARENA_MAX_UNITS}`;
+    this.arenaPickedHintEl.textContent = pickedCfg
+      ? `执子：【${pickedCfg.id} · ${getWordArenaInkCost(pickedCfg.tier)}墨】`
+      : '';
+
+    this.arenaGridEl.innerHTML = '';
+    for (let idx = 0; idx < 6; idx++) {
+      const row = Math.floor(idx / 3);
+      const occupant = this.arenaDraftCells[idx];
+      const cfg = occupant ? this.baseWordMap.get(occupant) : null;
+
+      const cell = document.createElement('button');
+      cell.className = 'arena-cell';
+      if (cfg) {
+        cell.classList.add('occupied');
+        cell.innerHTML = `<span class="arena-cell-char">${cfg.id}</span><span class="arena-cell-cost">${cfg.tagLabel} · ${getWordArenaInkCost(cfg.tier)}墨</span>`;
+      } else {
+        cell.innerHTML = `<span class="arena-cell-cost">${row === 0 ? '后排阵位' : '前锋阵位'}</span>`;
+      }
+
+      cell.addEventListener('click', () => this.toggleArenaCell(idx));
+      this.arenaGridEl.appendChild(cell);
+    }
+
+    const candidates: WordConfig[] = [];
+    for (const w of WORDS_DB.synthesized) {
+      if (w.spawnCount > 0 && unlocked.has(w.id)) candidates.push(w);
+    }
+    for (const r of WORDS_DB.roots) {
+      if (r.spawnCount > 0) candidates.push(r);
+    }
+
+    this.arenaPaletteEl.innerHTML = '';
+    for (const cfg of candidates) {
+      const chip = document.createElement('button');
+      chip.className = `arena-chip tier-${cfg.tier}`;
+      if (cfg.id === this.selectedArenaPaletteWord) chip.classList.add('picked');
+      chip.innerHTML = `<span class="arena-chip-char">${cfg.id}</span><span class="arena-chip-meta">${cfg.tagLabel}·${getWordArenaInkCost(cfg.tier)}墨</span>`;
+      chip.addEventListener('click', () => {
+        this.sound.playUiTapOrBounce(false);
+        this.selectedArenaPaletteWord = cfg.id;
+        this.renderArenaPanel();
+      });
+      this.arenaPaletteEl.appendChild(chip);
+    }
+  }
+
+  private toggleArenaCell(idx: number): void {
+    if (this.arenaDraftCells[idx] === this.selectedArenaPaletteWord) {
+      this.arenaDraftCells[idx] = null;
+      this.sound.playUiTapOrBounce(false);
+      this.renderArenaPanel();
+      return;
+    }
+
+    const nextCfg = this.baseWordMap.get(this.selectedArenaPaletteWord);
+    if (!nextCfg || nextCfg.spawnCount <= 0) return;
+
+    const prevId = this.arenaDraftCells[idx];
+    const prevCost = prevId ? getWordArenaInkCost(this.baseWordMap.get(prevId)!.tier) : 0;
+    const nextCost = getWordArenaInkCost(nextCfg.tier);
+    const { usedInk, unitCount } = this.computeArenaDraftUsage();
+    const projectedUnits = prevId ? unitCount : unitCount + 1;
+    const projectedInk = usedInk - prevCost + nextCost;
+
+    if (projectedUnits > WebProfileService.ARENA_MAX_UNITS) {
+      this.sound.playUiTapOrBounce(true);
+      this.showGlobalToast('最多只能布放 5 枚守擂汉字（点同名格可卸下）');
+      return;
+    }
+    if (projectedInk > WebProfileService.ARENA_MAX_INK) {
+      this.sound.playUiTapOrBounce(true);
+      this.showGlobalToast(`超出 30 墨力上限（需 ${projectedInk} 墨）！`);
+      return;
+    }
+
+    this.arenaDraftCells[idx] = nextCfg.id;
+    this.sound.playInkDroplet();
+    this.renderArenaPanel();
+  }
+
+  private buildDraftArenaUnits(): Array<{ w: string; c: number; y: number }> {
+    const list: Array<{ w: string; c: number; y: number }> = [];
+    for (let idx = 0; idx < 6; idx++) {
+      const wid = this.arenaDraftCells[idx];
+      if (!wid) continue;
+      list.push({
+        w: wid,
+        c: idx % 3,
+        y: Math.floor(idx / 3) === 0 ? 4.15 : 3.35,
+      });
+    }
+    return list;
+  }
+
+  private saveCurrentArenaDraft(): ArenaFormationPayload | null {
+    const units = this.buildDraftArenaUnits();
+    if (units.length === 0) {
+      this.sound.playUiTapOrBounce(true);
+      this.showGlobalToast('请至少在棋盘布放 1 枚守擂汉字！');
+      return null;
+    }
+    const profile = WebProfileService.getProfile();
+    profile.savedDefenseUnits = units;
+    WebProfileService.saveProfile();
+    return {
+      v: 1,
+      n: '墨客擂主',
+      s: WebProfileService.getCurrentStage(),
+      u: units,
+    };
+  }
+
+  private async shareCurrentArenaDraft(): Promise<void> {
+    const payload = this.saveCurrentArenaDraft();
+    if (!payload) return;
+
+    const json = JSON.stringify(payload);
+    const bytes = computeUtf8ByteLength(json);
+    const shareUrl = `${window.location.origin}${window.location.pathname}?arena=${encodeURIComponent(json)}`;
+    const sig = payload.u.map((u) => u.w).join('·');
+    const shareText = `我在《一字千军》摆下【${sig}】守擂残阵（${bytes}B），敢来破阵赢 75 墨玉吗？ ${shareUrl}`;
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareUrl);
+        this.showGlobalToast(`已保存并复制战书链接（载荷 ${bytes}B < 500B）！`);
+      } else {
+        this.showGlobalToast(`已保存守擂阵【${sig}】（载荷 ${bytes}B）`);
+      }
+    } catch {
+      console.log('[设擂分享战书]', shareText);
+      this.showGlobalToast(`已保存守擂阵【${sig}】（载荷 ${bytes}B）`);
+    }
+    this.sound.playCinnabarStamp('NORMAL');
+    this.refreshHomeView();
+  }
+
+  private detectIncomingArenaFromUrl(): ArenaFormationPayload | null {
+    if (!window.location.search) return null;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('arena');
+    if (!raw) return null;
+    return WebProfileService.parseAndValidateArenaQuery(raw, WORDS_DB);
+  }
+
+  private presentIncomingArenaModal(payload: ArenaFormationPayload): void {
+    this.incomingFriendArena = payload;
+    const words = payload.u.map((x) => x.w).join(' · ');
+    const inkSum = payload.u.reduce((s, x) => {
+      const c = this.baseWordMap.get(x.w);
+      return s + (c ? getWordArenaInkCost(c.tier) : 0);
+    }, 0);
+    this.arenaChallengeTitleEl.textContent = `【${payload.n}】（第 ${payload.s} 关）设擂下战书！`;
+    this.arenaChallengeDescEl.textContent = `守擂残阵（${inkSum} 墨力）：【${words}】（分 2 波集结并享驻防固守加成）。破阵大捷可获 75 墨玉（含 +45 破擂重赏）！`;
+    this.arenaChallengeModalEl.classList.remove('hidden');
+  }
+
+  // ==========================================================================
+  // 1. 局内初始化：15 秒首局冷启动引导 / 主线闯关 / 好友擂台应战
   // ==========================================================================
 
   private resetVisualState(): void {
@@ -248,8 +761,11 @@ class InkWordDuelWebApp {
     this.spellBannerLayerEl.innerHTML = '';
     this.paperweightSlamLayerEl.innerHTML = '';
     this.paperweightSlamLayerEl.classList.add('hidden');
+    this.tileInspectBarEl.classList.add('hidden');
     this.rescueModalEl.classList.add('hidden');
     this.settleModalEl.classList.add('hidden');
+    this.recipeQuickSheetEl.classList.add('hidden');
+    this.closeOmniChoicePopover();
     this.settlementShown = false;
     this.mergeCountThisMatch = 0;
     this.deployCountThisMatch = 0;
@@ -258,7 +774,10 @@ class InkWordDuelWebApp {
   }
 
   public startTutorialMatch(): void {
+    this.enterBattleScreen();
     this.resetVisualState();
+    this.matchKind = 'TUTORIAL';
+    this.activeArenaChallenge = null;
     this.tutorialStep = TutorialStep.MERGE_FIRE_TO_YAN;
     this.tutorialPaused = true;
     this.tutorialWave1Timer = 0;
@@ -267,7 +786,7 @@ class InkWordDuelWebApp {
       seed: 2027001,
       side0Mode: 'MANUAL_PLAYER',
       side1Mode: 'MANUAL_PLAYER',
-      enableRescueFreeze: true,
+      enableRescueFreeze: false,
     });
     this.sim.drainEvents(() => {});
     this.sim.sides[0].ink = 0;
@@ -275,7 +794,6 @@ class InkWordDuelWebApp {
     this.sim.sides[1].commanderHp = 320;
     this.sim.sides[1].maxCommanderHp = 320;
 
-    // 敌方孤锋【刀】直扑中路
     const vanguard = this.sim.spawnUnitDirect('刀', 1, 1, 3.25);
     if (vanguard) {
       vanguard.maxHp = 110;
@@ -292,7 +810,10 @@ class InkWordDuelWebApp {
   }
 
   public startStandardMatch(stageNumber: number): void {
+    this.enterBattleScreen();
     this.resetVisualState();
+    this.matchKind = 'CAMPAIGN';
+    this.activeArenaChallenge = null;
     this.currentStage = Math.max(1, stageNumber);
     this.tutorialStep = TutorialStep.INACTIVE;
     this.tutorialPaused = false;
@@ -310,20 +831,53 @@ class InkWordDuelWebApp {
       modeLabel = '近失导演 · 劲敌';
     }
 
+    const upgradedSide0Db = WebProfileService.buildUpgradedWordsDatabase(WORDS_DB);
+    const enableRescue = WebProfileService.shouldEnableRescuePopup();
+
     this.sim = new BattleSim(WORDS_DB, {
       seed: (Date.now() ^ (this.currentStage * 7919)) >>> 0,
       side0Mode: 'MANUAL_PLAYER',
       side1Mode: aiMode,
-      enableRescueFreeze: true,
+      side0Db: upgradedSide0Db,
+      side1Db: WORDS_DB,
+      enableRescueFreeze: enableRescue,
     });
     this.sim.drainEvents((ev) => this.handleSimEvent(ev));
 
     this.stageTitleEl.textContent = `第 ${this.currentStage} 关 · ${modeLabel}`;
-    this.forecastPillEl.textContent =
-      aiMode === 'STAGE3_NEAR_MISS_AI'
-        ? '敌军攻势凌厉 · 巧用 1+1 三阶反杀'
-        : '抽字合阵 · 拖上棋盘自动交锋';
+    this.renderBench();
+    this.refreshHud();
+  }
 
+  public startArenaMatch(payload: ArenaFormationPayload, isSelfTest: boolean): void {
+    this.enterBattleScreen();
+    this.resetVisualState();
+    this.matchKind = isSelfTest ? 'ARENA_SELF_TEST' : 'ARENA_CHALLENGE';
+    this.activeArenaChallenge = payload;
+    this.tutorialStep = TutorialStep.INACTIVE;
+    this.tutorialPaused = false;
+    this.skipTutBtn.classList.add('hidden');
+    this.guideBannerEl.classList.add('hidden');
+    this.hideGuideArrow();
+
+    const upgradedSide0Db = WebProfileService.buildUpgradedWordsDatabase(WORDS_DB);
+
+    this.sim = new BattleSim(WORDS_DB, {
+      seed: Date.now() >>> 0,
+      side0Mode: 'MANUAL_PLAYER',
+      side1Mode: 'MANUAL_PLAYER',
+      side0Db: upgradedSide0Db,
+      side1Db: WORDS_DB,
+      arenaDefenseUnits: payload.u,
+      side0BonusStartingInk: 2,
+      enableRescueFreeze: !isSelfTest && WebProfileService.shouldEnableRescuePopup(),
+    });
+    this.sim.drainEvents((ev) => this.handleSimEvent(ev));
+
+    const sig = payload.u.map((u) => u.w).join('·');
+    this.stageTitleEl.textContent = isSelfTest
+      ? `自我验阵 · 【${sig}】`
+      : `破擂【${payload.n}】· ${sig}`;
     this.renderBench();
     this.refreshHud();
   }
@@ -337,7 +891,11 @@ class InkWordDuelWebApp {
     this.lastFrameMs = nowMs;
     this.totalTimeSec += rawDtSec;
 
-    // 震屏衰减
+    if (this.activeScreen !== 'BATTLE') {
+      requestAnimationFrame((ts) => this.frameLoop(ts));
+      return;
+    }
+
     if (this.shakeRemainSec > 0) {
       this.shakeRemainSec = Math.max(0, this.shakeRemainSec - rawDtSec);
       const decay = this.shakeRemainSec / this.shakeDurationSec;
@@ -350,14 +908,13 @@ class InkWordDuelWebApp {
       this.shakeRootEl.style.transform = '';
     }
 
-    // 逻辑核推进（顿帧期间仅冻结 BattleSim，指针拖拽依然 60FPS 丝滑响应）
     const isHitstop = nowMs < this.hitstopEndMs;
-    if (!isHitstop && !this.tutorialPaused && this.sim.phase !== MatchPhase.FINISHED) {
+    const isOmniModalPause = !this.omniChoicePopoverEl.classList.contains('hidden');
+    if (!isHitstop && !this.tutorialPaused && !isOmniModalPause && this.sim.phase !== MatchPhase.FINISHED) {
       this.sim.step(rawDtSec * 1000 * this.speedMult);
       this.sim.drainEvents((ev) => this.handleSimEvent(ev));
     }
 
-    // 引导第 1 波烈焰清兵后的平滑切段
     if (this.tutorialStep === TutorialStep.WAIT_WAVE1_CLEAR) {
       this.tutorialWave1Timer += rawDtSec;
       const enemiesLeft = this.sim.getActiveUnits().filter((u) => u.owner === 1).length;
@@ -381,8 +938,14 @@ class InkWordDuelWebApp {
       case SimEventType.PHASE_CHANGED:
         this.renderBench();
         if (ev.value === MatchPhase.COMBAT) {
-          this.showSpellBanner(`第 ${ev.extra} 波 · 开战！`);
-          this.sound.playCinnabarStamp('NORMAL');
+          if (ev.extra > this.sim.spec.maxWaves) {
+            this.showSpellBanner('决胜死斗 · 天火焚印！', true);
+            this.sound.playCinnabarStamp('HEAVY');
+            this.triggerShake(8, 0.22);
+          } else {
+            this.showSpellBanner(`第 ${ev.extra} 波 · 开战！`);
+            this.sound.playCinnabarStamp('NORMAL');
+          }
         }
         break;
 
@@ -404,7 +967,7 @@ class InkWordDuelWebApp {
           spawnPopSec: 0.22,
         });
         this.spawnInkDroplets(pos.x, pos.y, ev.extra >= 3 ? 10 : 5, ev.side === 0 && ev.extra >= 3);
-        const spawnedCfg = this.sim.getWordConfig(ev.wordId);
+        const spawnedCfg = this.sim.getWordConfig(ev.wordId, ev.side);
         if (ev.wordId === '坐' || ev.wordId === '垚') {
           this.spawnSpriteVfx('paperweight_slam', pos.x, pos.y, 0.95);
         }
@@ -495,8 +1058,7 @@ class InkWordDuelWebApp {
       }
 
       case SimEventType.SPELL_CAST: {
-        const cfg = this.sim.getWordConfig(ev.wordId);
-        // 严格采用 BattleSim 回传的真实命中坐标 (ev.col, ev.y)，彻底消除“画在左列、炸在右列”的视逻错位
+        const cfg = this.sim.getWordConfig(ev.wordId, ev.side);
         const pos = this.boardToCanvas(ev.col, ev.y > 0 ? ev.y : 2.5);
         const isHeavy = (cfg?.tier ?? 1) >= 3;
         this.spellRings.push({
@@ -524,7 +1086,7 @@ class InkWordDuelWebApp {
             this.spawnSpriteVfx('merge_cinnabar', pos.x, pos.y, isHeavy ? 1.25 : 0.95);
           }
         }
-        if (ev.side === 0 || isHeavy) {
+        if (ev.side === 0 || isHeavy || (cfg?.tier ?? 1) >= 2) {
           const label = cfg ? `${cfg.id} · ${cfg.name}` : ev.wordId;
           this.showSpellBanner(ev.side === 0 ? label : `敌阵 · ${label}`);
         }
@@ -532,7 +1094,6 @@ class InkWordDuelWebApp {
         this.triggerHitstop(isHeavy ? 60 : 32);
         this.triggerShake(isHeavy ? 7 : 3.5, isHeavy ? 0.18 : 0.1);
         this.sound.playCinnabarStamp(isHeavy ? 'HEAVY' : 'NORMAL');
-        // 仅我方施放三阶法术触发我方男声吟诵，杜绝敌方 AI 抢播并掐断我方语音
         if (ev.side === 0) {
           this.sound.playVoiceForWord(ev.wordId);
         }
@@ -540,12 +1101,12 @@ class InkWordDuelWebApp {
       }
 
       case SimEventType.COMMANDER_DAMAGED: {
-        this.triggerShake(ev.side === 0 ? 7 : 4, 0.15);
+        this.triggerShake(ev.side === 0 ? 5.5 : 3.5, 0.12);
         const y = ev.side === 0 ? this.canvasH - 22 : 22;
         this.floats.push({
-          x: this.canvasW * 0.5,
+          x: this.canvasW * 0.5 + (Math.random() - 0.5) * 28,
           y,
-          text: `将印 -${Math.round(ev.value)}`,
+          text: `${this.sim.isOvertime ? '天火' : '将印'} -${Math.round(ev.value)}`,
           kind: 'commander',
           life: 0.85,
           maxLife: 0.85,
@@ -556,6 +1117,8 @@ class InkWordDuelWebApp {
 
       case SimEventType.RESCUE_PROMPT: {
         this.debugDrawerEl.classList.add('hidden');
+        this.recipeQuickSheetEl.classList.add('hidden');
+        this.closeOmniChoicePopover();
         this.triggerHitstop(110);
         this.triggerShake(9, 0.25);
         this.sound.playCinnabarStamp('HEAVY');
@@ -594,16 +1157,13 @@ class InkWordDuelWebApp {
   }
 
   // ==========================================================================
-  // 3. 砚台手牌渲染与丝滑指针 1+1 拖拽高亮合成
+  // 3. 砚台手牌渲染（含兵/盾/塔/符/策区分）、点选速览与 ★ 多分支气泡合成
   // ==========================================================================
 
   private renderBench(): void {
     const side0 = this.sim.sides[0];
     this.benchTrayEl.classList.toggle('expanded-7', side0.benchCapacity >= 6);
     this.benchTrayEl.innerHTML = '';
-
-    const heldPreviews =
-      this.drag !== null ? this.sim.synth.getHighlightPreviews(this.drag.wordId) : null;
 
     for (let i = 0; i < side0.benchCapacity; i++) {
       const slotEl = document.createElement('div');
@@ -612,12 +1172,17 @@ class InkWordDuelWebApp {
 
       const wordId = side0.bench[i];
       if (wordId) {
-        const cfg = this.sim.getWordConfig(wordId);
+        const cfg = this.sim.getWordConfig(wordId, 0);
         const isOmni = wordId === OMNI_WORD_ID;
+        const role = cfg ? getArchetypeRoleBadge(cfg.archetype) : null;
+
         const tileEl = document.createElement('div');
         tileEl.className = 'bench-tile';
         if (isOmni) tileEl.classList.add('omni-tile');
-        else if (cfg) tileEl.classList.add(`tier-${cfg.tier}`);
+        else if (cfg) {
+          tileEl.classList.add(`tier-${cfg.tier}`);
+          if (role?.isSpell) tileEl.classList.add('spell-card');
+        }
 
         if (this.stampHighlightSlot === i) {
           tileEl.classList.add('stamp-pop');
@@ -626,20 +1191,33 @@ class InkWordDuelWebApp {
           tileEl.classList.add('dragging-source');
         }
 
-        // 若正在拖拽另一张牌且可与当前牌 1+1 合成 → 高亮金边 + 悬浮结果虚影角标
-        if (this.drag && this.drag.slotIndex !== i && heldPreviews) {
-          const mergedId = heldPreviews.get(wordId);
-          if (mergedId) {
+        // 若正在拖拽另一张牌且可与当前牌 1+1 合成 → 高亮金边 + 悬浮结果/多分支预览气泡
+        if (this.drag && this.drag.slotIndex !== i) {
+          const candidates = this.sim.synth.getMergeCandidates(this.drag.wordId, wordId);
+          if (candidates.length > 0) {
             tileEl.classList.add('highlight-target');
             if (this.drag.hoveredBenchSlot === i) {
               tileEl.classList.add('highlight-focus');
             }
-            const resCfg = this.sim.getWordConfig(mergedId);
             const bubble = document.createElement('div');
             bubble.className = 'preview-bubble';
-            bubble.textContent = resCfg ? `${mergedId}·${resCfg.tagLabel}` : mergedId;
+            if (candidates.length === 1) {
+              const resCfg = this.sim.getWordConfig(candidates[0], 0);
+              bubble.textContent = resCfg ? `${candidates[0]}·${resCfg.tagLabel}` : candidates[0];
+            } else if (candidates.length === 2) {
+              bubble.textContent = `${candidates[0]} / ${candidates[1]} ▾`;
+            } else {
+              bubble.textContent = `${candidates[0]}/${candidates[1]}…${candidates.length}选▾`;
+            }
             tileEl.appendChild(bubble);
           }
+        }
+
+        if (role && !isOmni) {
+          const roleBadge = document.createElement('span');
+          roleBadge.className = role.isSpell ? 'tile-role-badge is-spell' : 'tile-role-badge';
+          roleBadge.textContent = role.short;
+          tileEl.appendChild(roleBadge);
         }
 
         const charSpan = document.createElement('span');
@@ -662,9 +1240,39 @@ class InkWordDuelWebApp {
     this.stampHighlightSlot = null;
   }
 
+  private showTileInspector(wordId: string): void {
+    if (this.inspectHideTimer !== null) {
+      window.clearTimeout(this.inspectHideTimer);
+      this.inspectHideTimer = null;
+    }
+
+    if (wordId === OMNI_WORD_ID) {
+      this.tileInspectBarEl.textContent =
+        '【★神来之笔·万能墨滴】可拖给砚台任意1阶或2阶字块合成进阶；遇双分支（如林→森/焚、从→众/坐）松手可自选！';
+    } else {
+      const cfg = this.sim.getWordConfig(wordId, 0);
+      if (!cfg) return;
+      const role = getArchetypeRoleBadge(cfg.archetype);
+      const lv = WebProfileService.getWordLevel(wordId);
+      const followups = WORDS_DB.recipes
+        .filter((r) => r.partA === wordId || r.partB === wordId)
+        .map((r) => `${r.partA === wordId ? r.partB : r.partA}→${r.resultId}`);
+      const nextHint = followups.length > 0 ? `｜可合：+${followups.join('、+')}` : '｜终阶';
+      const statHint = cfg.spawnCount > 0 ? `血${cfg.hp}/攻${cfg.atk} · ` : '';
+      this.tileInspectBarEl.textContent = `【${cfg.id}·${cfg.name}】${cfg.tier}阶${role.label}${lv > 0 ? `(+${lv}阶)` : ''}｜${statHint}${describeWordTacticalDetail(cfg, 0)}${nextHint}`;
+    }
+
+    this.tileInspectBarEl.classList.remove('hidden');
+    this.inspectHideTimer = window.setTimeout(() => {
+      this.tileInspectBarEl.classList.add('hidden');
+      this.inspectHideTimer = null;
+    }, 4500);
+  }
+
   private handleTilePointerDown(e: PointerEvent, slotIndex: number, wordId: string): void {
     if (this.sim.phase === MatchPhase.FINISHED || this.sim.phase === MatchPhase.RESCUE_FREEZE) return;
     e.preventDefault();
+    this.closeOmniChoicePopover();
     this.sound.unlock();
     this.sound.playUiTapOrBounce(false);
 
@@ -672,14 +1280,19 @@ class InkWordDuelWebApp {
     const x = e.clientX - stageRect.left;
     const y = e.clientY - stageRect.top;
 
-    const cfg = this.sim.getWordConfig(wordId);
+    const cfg = this.sim.getWordConfig(wordId, 0);
+    const role = cfg ? getArchetypeRoleBadge(cfg.archetype) : null;
     const ghost = document.createElement('div');
     ghost.className = 'drag-ghost-tile';
     if (wordId === OMNI_WORD_ID) ghost.classList.add('omni-tile');
     else if (cfg) ghost.classList.add(`tier-${cfg.tier}`);
     ghost.style.left = `${x}px`;
     ghost.style.top = `${y}px`;
-    ghost.innerHTML = `<span class="tile-char">${wordId === OMNI_WORD_ID ? '墨' : wordId}</span><span class="tile-tag">${
+    ghost.innerHTML = `${
+      role && wordId !== OMNI_WORD_ID
+        ? `<span class="tile-role-badge ${role.isSpell ? 'is-spell' : ''}">${role.short}</span>`
+        : ''
+    }<span class="tile-char">${wordId === OMNI_WORD_ID ? '墨' : wordId}</span><span class="tile-tag">${
       wordId === OMNI_WORD_ID ? '★万能' : (cfg?.tagLabel ?? '')
     }</span>`;
     this.dragGhostLayerEl.innerHTML = '';
@@ -693,6 +1306,7 @@ class InkWordDuelWebApp {
       startY: y,
       curX: x,
       curY: y,
+      maxMovePx: 0,
       ghostEl: ghost,
       hoveredBenchSlot: null,
       hoveredBoardCol: null,
@@ -712,11 +1326,10 @@ class InkWordDuelWebApp {
     const y = e.clientY - stageRect.top;
     this.drag.curX = x;
     this.drag.curY = y;
+    this.drag.maxMovePx = Math.max(this.drag.maxMovePx, Math.hypot(x - this.drag.startX, y - this.drag.startY));
     this.drag.ghostEl.style.left = `${x}px`;
     this.drag.ghostEl.style.top = `${y}px`;
 
-    // 检测悬停的可合成砚台目标
-    const previews = this.sim.synth.getHighlightPreviews(this.drag.wordId);
     let nearestSlot: number | null = null;
     let nearestDist = 56;
     const slotEls = this.benchTrayEl.querySelectorAll<HTMLElement>('.bench-slot');
@@ -724,7 +1337,8 @@ class InkWordDuelWebApp {
       const idx = Number(el.dataset.slot);
       if (idx === this.drag!.slotIndex) return;
       const targetWord = this.sim.sides[0].bench[idx];
-      if (!targetWord || !previews.has(targetWord)) return;
+      if (!targetWord) return;
+      if (this.sim.synth.getMergeCandidates(this.drag!.wordId, targetWord).length === 0) return;
       const rect = el.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
@@ -735,7 +1349,6 @@ class InkWordDuelWebApp {
       }
     });
 
-    // 检测是否悬停在中部 3×5 棋盘上
     const boardRect = this.canvas.getBoundingClientRect();
     if (
       nearestSlot === null &&
@@ -764,26 +1377,22 @@ class InkWordDuelWebApp {
     const finishedDrag = this.drag;
     this.cancelActiveDrag();
 
-    // 分支 1：命中可合成砚台槽 → 1+1 合字
+    // 分支 1：命中可合成砚台槽 → 单结果直合，多分支（如 林+★ → 森/焚）弹出轻量二选一字帖气泡！
     if (finishedDrag.hoveredBenchSlot !== null) {
       const fromSlot = finishedDrag.slotIndex;
       const toSlot = finishedDrag.hoveredBenchSlot;
-      const merged = this.sim.mergeBenchSlots(0, fromSlot, toSlot);
-      if (merged) {
-        this.mergeCountThisMatch++;
-        const adjustedSlot = fromSlot < toSlot ? toSlot - 1 : toSlot;
-        this.stampHighlightSlot = adjustedSlot;
-        const cfg = this.sim.getWordConfig(merged);
-        const tier: 1 | 2 | 3 = cfg?.tier === 3 ? 3 : cfg?.tier === 2 ? 2 : 1;
-        this.sound.playComboMerge(this.nextComboPitch(), tier);
-        this.triggerHitstop(tier === 3 ? 52 : 24);
-        this.triggerShake(tier === 3 ? 6 : 2.5, 0.12);
-        this.sim.drainEvents((ev) => this.handleSimEvent(ev));
-        this.onTutorialMerged(merged);
-        this.renderBench();
-        // 在独立浮层精准定位至目标砚台槽中心播放朱砂光爆，不受后续 renderBench() 重绘抹除
-        this.spawnBenchMergeBurst(adjustedSlot, tier);
-        return;
+      const wordA = this.sim.sides[0].bench[fromSlot];
+      const wordB = this.sim.sides[0].bench[toSlot];
+      if (wordA && wordB) {
+        const candidates = this.sim.synth.getMergeCandidates(wordA, wordB);
+        if (candidates.length === 1) {
+          this.completeBenchMerge(fromSlot, toSlot, candidates[0]);
+          return;
+        } else if (candidates.length >= 2) {
+          this.openOmniChoicePopover(fromSlot, toSlot, candidates);
+          this.renderBench();
+          return;
+        }
       }
     }
 
@@ -791,12 +1400,11 @@ class InkWordDuelWebApp {
     if (finishedDrag.hoveredBoardCol !== null) {
       if (finishedDrag.wordId === OMNI_WORD_ID) {
         this.sound.playUiTapOrBounce(true);
-        this.showSpellBanner('★ 万能墨滴须拖给砚台字块合成！');
+        this.showSpellBanner('★ 万能墨滴须拖给砚台字块合成！', true);
         this.renderBench();
         return;
       }
 
-      // 教学引导中在要求合字阶段暂不允许裸拖上阵
       if (
         this.tutorialStep === TutorialStep.MERGE_FIRE_TO_YAN ||
         this.tutorialStep === TutorialStep.MERGE_WOOD_TO_LIN ||
@@ -807,10 +1415,22 @@ class InkWordDuelWebApp {
         return;
       }
 
-      const cfg = this.sim.getWordConfig(finishedDrag.wordId);
+      // 空场无效施法保护：场上 0 友军拖出【全/水/日/王】或 0 敌军拖出【囚/困】时弹回免吞牌！
+      if (this.tutorialStep === TutorialStep.INACTIVE) {
+        const castCheck = this.sim.canCastSpellMeaningfully(0, finishedDrag.wordId);
+        if (!castCheck.ok) {
+          this.sound.playUiTapOrBounce(true);
+          this.showSpellBanner(castCheck.reason ?? '场上暂无有效目标', true);
+          this.renderBench();
+          return;
+        }
+      }
+
+      const cfg = this.sim.getWordConfig(finishedDrag.wordId, 0);
       const isSpell = (cfg?.spawnCount ?? 0) === 0;
+      // 实体兵种限制在我方半场 [0.55, 2.35]，范围/指向法术传入真实松手坐标实现“指哪打哪”！
       const customY = isSpell
-        ? undefined
+        ? (finishedDrag.hoveredBoardY ?? 2.5)
         : Math.max(0.55, Math.min(2.35, finishedDrag.hoveredBoardY ?? 1.35));
 
       const ok = this.sim.deployFromBench(0, finishedDrag.slotIndex, finishedDrag.hoveredBoardCol, customY);
@@ -824,10 +1444,81 @@ class InkWordDuelWebApp {
       }
     }
 
-    // 分支 3：非法区域 → 无惩罚弹性归位 + 木鱼轻叩
+    // 分支 3：原地轻触点选（位移 < 9px）→ 展示战术属性与进阶配方浮条，不误判为错误落点
+    if (finishedDrag.maxMovePx < 9) {
+      this.showTileInspector(finishedDrag.wordId);
+      this.renderBench();
+      return;
+    }
+
+    // 分支 4：非法区域 → 无惩罚弹性归位 + 木鱼轻叩
     this.sound.playUiTapOrBounce(true);
     this.renderBench();
   };
+
+  private completeBenchMerge(fromSlot: number, toSlot: number, chosenResultId?: string): void {
+    const merged = this.sim.mergeBenchSlots(0, fromSlot, toSlot, chosenResultId);
+    if (!merged) {
+      this.renderBench();
+      return;
+    }
+    this.mergeCountThisMatch++;
+    const newlyDiscovered = WebProfileService.recordBattleWordDiscovered(merged);
+    const adjustedSlot = fromSlot < toSlot ? toSlot - 1 : toSlot;
+    this.stampHighlightSlot = adjustedSlot;
+    const cfg = this.sim.getWordConfig(merged, 0);
+    const tier: 1 | 2 | 3 = cfg?.tier === 3 ? 3 : cfg?.tier === 2 ? 2 : 1;
+    this.sound.playComboMerge(this.nextComboPitch(), tier);
+    this.triggerHitstop(tier === 3 ? 52 : 24);
+    this.triggerShake(tier === 3 ? 6 : 2.5, 0.12);
+    this.sim.drainEvents((ev) => this.handleSimEvent(ev));
+    this.onTutorialMerged(merged);
+    this.renderBench();
+    this.spawnBenchMergeBurst(adjustedSlot, tier);
+    this.showTileInspector(merged);
+    if (newlyDiscovered && this.tutorialStep === TutorialStep.INACTIVE) {
+      this.showGlobalToast(`新名帖点亮：【${merged}】已录入《千字兵谱》（可领+35墨玉）！`);
+    }
+  }
+
+  private openOmniChoicePopover(
+    fromSlot: number,
+    toSlot: number,
+    candidates: ReadonlyArray<string>
+  ): void {
+    const baseWord =
+      this.sim.sides[0].bench[fromSlot] === OMNI_WORD_ID
+        ? this.sim.sides[0].bench[toSlot]
+        : this.sim.sides[0].bench[fromSlot];
+    this.omniChoiceTitleEl.textContent = `【${baseWord} + ★万能墨滴】择一化字（点空白处取消）`;
+    this.omniChoiceListEl.innerHTML = '';
+
+    for (const resId of candidates) {
+      const cfg = this.sim.getWordConfig(resId, 0);
+      if (!cfg) continue;
+      const role = getArchetypeRoleBadge(cfg.archetype);
+      const btn = document.createElement('button');
+      btn.className = `omni-choice-card tier-${cfg.tier}`;
+      btn.dataset.choiceWord = resId;
+      btn.innerHTML = `
+        <span class="omni-choice-char">${cfg.id}</span>
+        <span class="omni-choice-meta">${cfg.tier}阶${role.short} · ${cfg.tagLabel}</span>
+      `;
+      btn.addEventListener('click', () => {
+        this.closeOmniChoicePopover();
+        this.completeBenchMerge(fromSlot, toSlot, resId);
+      });
+      this.omniChoiceListEl.appendChild(btn);
+    }
+
+    this.omniChoiceBackdropEl.classList.remove('hidden');
+    this.omniChoicePopoverEl.classList.remove('hidden');
+  }
+
+  private closeOmniChoicePopover(): void {
+    this.omniChoiceBackdropEl.classList.add('hidden');
+    this.omniChoicePopoverEl.classList.add('hidden');
+  }
 
   private cancelActiveDrag(): void {
     if (!this.drag) return;
@@ -864,10 +1555,8 @@ class InkWordDuelWebApp {
       this.sim.drainEvents((ev) => this.handleSimEvent(ev));
       this.updateTutorialUi();
     } else if (this.tutorialStep === TutorialStep.DEPLOY_FEN_DETONATE && wordId === '焚') {
-      // 清屏后留出 1.15s 播放“引木成焚！”配音与爆破演出，再砸碎敌方将印弹出“大捷”大印，避免语音第 0ms 被掐断
       this.tutorialStep = TutorialStep.COMPLETED;
-      localStorage.setItem(STORAGE_TUT_DONE_KEY, '1');
-      localStorage.setItem(STORAGE_STAGE_KEY, '1');
+      WebProfileService.markTutorialDone();
       this.hideGuideArrow();
       this.guideBannerEl.classList.add('hidden');
       this.skipTutBtn.classList.add('hidden');
@@ -885,7 +1574,6 @@ class InkWordDuelWebApp {
     this.tutorialStep = TutorialStep.MERGE_WOOD_TO_LIN;
     this.tutorialPaused = true;
 
-    // 召唤第 2 波敌阵并派发【木】【木】【火】
     this.sim.spawnUnitDirect('林', 1, 1, 3.0);
     this.sim.spawnUnitDirect('从', 1, 0, 3.3);
     this.sim.spawnUnitDirect('从', 1, 2, 3.3);
@@ -989,11 +1677,12 @@ class InkWordDuelWebApp {
   }
 
   // ==========================================================================
-  // 5. Canvas 水墨棋盘、单位形变、残墨拓印与特效渲染
+  // 5. Canvas 水墨棋盘、真实范围瞄准光圈、单位形变与特效渲染
   // ==========================================================================
 
   private initCanvasSize(): void {
     const rect = this.shakeRootEl.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
     this.canvasW = Math.max(240, Math.floor(rect.width));
     this.canvasH = Math.max(260, Math.floor(rect.height));
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1003,7 +1692,6 @@ class InkWordDuelWebApp {
 
   private boardToCanvas(col: number, logicY: number): { x: number; y: number } {
     const cellW = this.canvasW / 3;
-    const cellH = this.canvasH / 5;
     return {
       x: (col + 0.5) * cellW,
       y: this.canvasH - (logicY / 5) * this.canvasH,
@@ -1076,11 +1764,18 @@ class InkWordDuelWebApp {
     const cellH = this.canvasH / 5;
     const isDark = this.themeMode === 'dark';
 
-    // 1. 双模式阵营半场微光（上敌赤墨 / 下我青玉）、淡墨格线与“楚河 · 汉界”水印
+    // 1. 阵营半场微光 + 决胜死斗期天火炽边
     ctx.fillStyle = isDark ? 'rgba(255, 86, 68, 0.085)' : 'rgba(194, 46, 31, 0.055)';
     ctx.fillRect(0, 0, this.canvasW, this.canvasH * 0.5);
     ctx.fillStyle = isDark ? 'rgba(72, 224, 164, 0.07)' : 'rgba(38, 125, 87, 0.055)';
     ctx.fillRect(0, this.canvasH * 0.5, this.canvasW, this.canvasH * 0.5);
+
+    if (this.sim.isOvertime) {
+      const pulse = 0.22 + 0.14 * Math.sin(this.totalTimeSec * 6.5);
+      ctx.strokeStyle = `rgba(218, 56, 24, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 7;
+      ctx.strokeRect(3.5, 3.5, this.canvasW - 7, this.canvasH - 7);
+    }
 
     ctx.strokeStyle = isDark ? 'rgba(232, 206, 152, 0.18)' : 'rgba(68, 58, 46, 0.16)';
     ctx.lineWidth = 1;
@@ -1097,7 +1792,6 @@ class InkWordDuelWebApp {
       ctx.stroke();
     }
 
-    // 楚河汉界中线
     ctx.strokeStyle = isDark ? 'rgba(240, 188, 86, 0.58)' : 'rgba(186, 46, 31, 0.38)';
     ctx.lineWidth = 1.6;
     ctx.setLineDash([6, 5]);
@@ -1113,35 +1807,12 @@ class InkWordDuelWebApp {
     ctx.textBaseline = 'middle';
     ctx.fillText('楚 河     汉 界', this.canvasW * 0.5, this.canvasH * 0.5);
 
-    // 拖拽悬停落点高亮：区分全屏法术、列/范围法术与半场落子
+    // 1.5 精准拖拽悬停指示器：区分全屏奇术、圆形 AoE 瞄准圈、列指向奇术、跨三列兵阵与炮塔射程线
     if (this.drag && this.drag.hoveredBoardCol !== null && this.drag.wordId !== OMNI_WORD_ID) {
-      const cfg = this.sim.getWordConfig(this.drag.wordId);
-      const isSpell = (cfg?.spawnCount ?? 0) === 0;
-      const isGlobalSpell =
-        isSpell &&
-        ['METEOR_ALL', 'DISPEL_WEAKEN_ALL', 'TEAM_SHIELD', 'FRENZY_ALL', 'CLEANSE_TEAM_HEAL'].includes(
-          cfg?.skill.effectKey ?? ''
-        );
-      ctx.fillStyle = isSpell
-        ? isDark
-          ? 'rgba(255, 96, 74, 0.2)'
-          : 'rgba(194, 46, 31, 0.14)'
-        : isDark
-        ? 'rgba(72, 224, 164, 0.2)'
-        : 'rgba(38, 125, 87, 0.16)';
-      if (isGlobalSpell) {
-        ctx.fillRect(0, 0, this.canvasW, this.canvasH);
-        ctx.strokeStyle = isDark ? 'rgba(255, 118, 92, 0.65)' : 'rgba(194, 46, 31, 0.45)';
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(3, 3, this.canvasW - 6, this.canvasH - 6);
-      } else if (isSpell) {
-        ctx.fillRect(this.drag.hoveredBoardCol * cellW, 0, cellW, this.canvasH);
-      } else {
-        ctx.fillRect(this.drag.hoveredBoardCol * cellW, this.canvasH * 0.5, cellW, this.canvasH * 0.5);
-      }
+      this.drawDragBoardPreview(ctx, cellW, cellH, isDark);
     }
 
-    // 2. 阵亡残墨拓印（浅色干墨灰 / 深色磁青描金银拓，确保暗底也雅致可见）
+    // 2. 阵亡残墨拓印
     for (const stain of this.paperStains) {
       ctx.save();
       ctx.translate(stain.x, stain.y);
@@ -1173,11 +1844,10 @@ class InkWordDuelWebApp {
       ctx.globalAlpha = 1;
     }
 
-    // 4. 活跃汉字单位（Z-Sort 分层 + 同列近距视觉防叠字排斥 + 平滑插值、形变与血/盾条）
+    // 4. 活跃汉字单位
     const activeUnits = [...this.sim.getActiveUnits()];
     const sepOffsets = this.computeUnitSeparationOffsets(activeUnits, cellW);
 
-    // Z-Sort：跨三列墙体(森)垫底 -> 建筑 -> 按从上到下(y 降序)绘制前景，避免后排压住前排
     activeUnits.sort((a, b) => {
       if (a.spansAllCols !== b.spansAllCols) return a.spansAllCols ? -1 : 1;
       const aStruct = a.cfg.moveSpeedCellsPerSec === 0 ? 0 : 1;
@@ -1230,7 +1900,7 @@ class InkWordDuelWebApp {
       ctx.restore();
     }
 
-    // 6. 水墨/朱砂飞溅粒子（深色模式下黑墨粒子升华为鎏金星砂，保证暗底爆发感）
+    // 6. 水墨/朱砂飞溅粒子
     for (const pt of this.particles) {
       const alpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.cinnabar
@@ -1245,7 +1915,7 @@ class InkWordDuelWebApp {
       ctx.fill();
     }
 
-    // 6.5 透明序列帧水墨特效（深色模式附加柔和月华金晕轮廓，防止浓墨笔锋隐身于暗底）
+    // 6.5 透明序列帧水墨特效
     for (const fx of this.activeVfx) {
       const meta = WEB_VFX_SHEETS[fx.key];
       const sheetImg = this.assets.getReadyImage(`vfx:${fx.key}`);
@@ -1279,7 +1949,7 @@ class InkWordDuelWebApp {
       ctx.restore();
     }
 
-    // 7. 飘血/回血数字（双模式反向描边 + 语义高对比色）
+    // 7. 飘血/回血数字
     for (const fl of this.floats) {
       const alpha = Math.max(0, fl.life / fl.maxLife);
       ctx.save();
@@ -1297,6 +1967,94 @@ class InkWordDuelWebApp {
     ctx.restore();
   }
 
+  private drawDragBoardPreview(
+    ctx: CanvasRenderingContext2D,
+    cellW: number,
+    cellH: number,
+    isDark: boolean
+  ): void {
+    const drag = this.drag!;
+    const col = drag.hoveredBoardCol!;
+    const hoverY = drag.hoveredBoardY ?? 1.5;
+    const cfg = this.sim.getWordConfig(drag.wordId, 0);
+    if (!cfg) return;
+
+    const isSpell = cfg.spawnCount === 0;
+    const skKey = cfg.skill.effectKey;
+
+    if (isSpell) {
+      if (GLOBAL_SPELL_KEYS.has(skKey)) {
+        // 全屏奇术/全局增益：全盘金朱外框高亮
+        ctx.fillStyle = isDark ? 'rgba(255, 96, 74, 0.16)' : 'rgba(194, 46, 31, 0.11)';
+        ctx.fillRect(0, 0, this.canvasW, this.canvasH);
+        ctx.strokeStyle = isDark ? 'rgba(255, 168, 92, 0.72)' : 'rgba(194, 46, 31, 0.52)';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(3, 3, this.canvasW - 6, this.canvasH - 6);
+      } else if (AOE_CIRCLE_SPELL_KEYS.has(skKey)) {
+        // 圆形范围奇术（焚/昭/困/沼）：跟随指针绘制真实爆炸/定身/毒沼作用半径圈！
+        const center = this.boardToCanvas(col, hoverY);
+        const radiusPx = Math.max(42, (cfg.skill.radiusCells || 1.6) * cellH);
+        const isPoison = drag.wordId === '沼';
+        ctx.save();
+        ctx.fillStyle = isPoison
+          ? 'rgba(46, 158, 96, 0.2)'
+          : isDark
+          ? 'rgba(255, 96, 74, 0.2)'
+          : 'rgba(194, 46, 31, 0.16)';
+        ctx.strokeStyle = isPoison
+          ? 'rgba(62, 206, 128, 0.85)'
+          : isDark
+          ? 'rgba(255, 132, 96, 0.85)'
+          : 'rgba(194, 46, 31, 0.78)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // 单列优先指向奇术（炎/火/囚/枉/水/日/朋）：高亮所指整列
+        ctx.fillStyle = isDark ? 'rgba(255, 96, 74, 0.2)' : 'rgba(194, 46, 31, 0.14)';
+        ctx.fillRect(col * cellW, 0, cellW, this.canvasH);
+      }
+      return;
+    }
+
+    // 驻场兵种/建筑：森与众横跨三列，常规单位高亮单列下半场，远程炮塔同步展示射程覆盖线
+    const spansThreeCols = skKey === 'THORN_WALL_3COL' || cfg.spawnCount >= 3;
+    ctx.fillStyle = isDark ? 'rgba(72, 224, 164, 0.18)' : 'rgba(38, 125, 87, 0.15)';
+    if (spansThreeCols) {
+      ctx.fillRect(0, this.canvasH * 0.5, this.canvasW, this.canvasH * 0.5);
+    } else {
+      ctx.fillRect(col * cellW, this.canvasH * 0.5, cellW, this.canvasH * 0.5);
+    }
+
+    const clampedY = Math.max(0.55, Math.min(2.35, hoverY));
+    const dropPos = this.boardToCanvas(spansThreeCols && skKey === 'THORN_WALL_3COL' ? 1 : col, clampedY);
+    ctx.strokeStyle = isDark ? 'rgba(82, 236, 174, 0.82)' : 'rgba(34, 126, 86, 0.78)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(dropPos.x, dropPos.y, 20, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (cfg.rangeCells >= 2.8) {
+      const reachY = Math.min(4.95, clampedY + cfg.rangeCells);
+      const reachCanvas = this.boardToCanvas(col, reachY);
+      ctx.save();
+      ctx.strokeStyle = isDark ? 'rgba(240, 198, 96, 0.75)' : 'rgba(182, 112, 22, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(dropPos.x, dropPos.y - 18);
+      ctx.lineTo(dropPos.x, reachCanvas.y);
+      ctx.moveTo(col * cellW + 10, reachCanvas.y);
+      ctx.lineTo((col + 1) * cellW - 10, reachCanvas.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private resolveFloatColor(kind: FloatKind, isDark: boolean): string {
     if (kind === 'heal') return isDark ? '#54efb2' : '#1f7a50';
     if (kind === 'commander') return isDark ? '#ff6f5c' : '#b82518';
@@ -1304,11 +2062,6 @@ class InkWordDuelWebApp {
     return isDark ? '#f7ecd6' : '#26211c';
   }
 
-  /**
-   * 纯视觉层同列防叠字排斥算法：
-   * 同列近距单位（如 从/众 方阵、贴脸肉搏）按列内水平错开（±16~28px）与轻微纵向错位，
-   * 不影响 BattleSim 逻辑坐标，但显著提升多单位混战时的字形、血条与角标可读性。
-   */
   private computeUnitSeparationOffsets(
     units: ReadonlyArray<Readonly<UnitSlot>>,
     cellW: number
@@ -1363,7 +2116,6 @@ class InkWordDuelWebApp {
     const baseW = isWall ? Math.min(this.canvasW - 24, cellW * 2.65) : u.cfg.tier === 3 ? 52 : 44;
     const baseH = isWall ? 38 : u.cfg.tier === 3 ? 52 : 44;
 
-    // 呼吸缩放 + 攻击蓄力前冲形变
     const breath = Math.sin(this.totalTimeSec * 4.2 + u.uid) * 0.035;
     let scaleX = 1 + breath;
     let scaleY = 1 - breath;
@@ -1379,12 +2131,10 @@ class InkWordDuelWebApp {
     if (anim.strikeTimeSec > 0) {
       const elapsed = 0.26 - anim.strikeTimeSec;
       if (elapsed < 0.08) {
-        // 后仰蓄力
         offsetY = -anim.strikeDir * 6;
         rot = -0.18 * anim.strikeDir;
         scaleX = 0.92;
       } else if (elapsed < 0.15) {
-        // 极速前冲拉伸
         offsetY = anim.strikeDir * 15;
         rot = 0.12 * anim.strikeDir;
         scaleX = 1.24;
@@ -1397,7 +2147,6 @@ class InkWordDuelWebApp {
     ctx.rotate(rot);
     ctx.scale(scaleX, scaleY);
 
-    // 棋子水墨牌底框 + 明确敌我阵营光晕与外框（我方松烟青玉 / 敌方赤墨朱砂）
     const halfW = baseW * 0.5;
     const halfH = baseH * 0.5;
     const frameKey =
@@ -1428,7 +2177,6 @@ class InkWordDuelWebApp {
       }
 
       if (u.owner === 1) {
-        // 敌方：玄铁暗赤内底 + 鲜明朱砂边框（双模式下与我方亮宣纸牌形成强烈明暗+色相双重反差）
         this.roundRect(ctx, -halfW + 3, -halfH + 3, baseW - 6, baseH - 6, 6);
         ctx.fillStyle =
           anim.hitFlashSec > 0
@@ -1443,21 +2191,21 @@ class InkWordDuelWebApp {
         ctx.fill();
       }
 
-      // 阵营识别外框（我方清雅青玉边 / 敌方凌厉朱砂边 / 策反紫金边）
       this.roundRect(ctx, -halfW - 1, -halfH - 1, baseW + 2, baseH + 2, 9);
       ctx.strokeStyle = factionStroke;
       ctx.lineWidth = u.owner === 1 || u.betrayMs > 0 ? 2.4 : 2.0;
       ctx.stroke();
     } else {
-      const fill = anim.hitFlashSec > 0
-        ? '#ffd8cc'
-        : u.owner === 0
-        ? isDark
-          ? '#f2ead8'
-          : '#fbf5e6'
-        : isDark
-        ? '#3b1919'
-        : '#2b2220';
+      const fill =
+        anim.hitFlashSec > 0
+          ? '#ffd8cc'
+          : u.owner === 0
+          ? isDark
+            ? '#f2ead8'
+            : '#fbf5e6'
+          : isDark
+          ? '#3b1919'
+          : '#2b2220';
 
       this.roundRect(ctx, -halfW, -halfH, baseW, baseH, 8);
       ctx.fillStyle = fill;
@@ -1467,7 +2215,6 @@ class InkWordDuelWebApp {
       ctx.stroke();
     }
 
-    // 护盾金圈
     if (u.shield > 0) {
       this.roundRect(ctx, -halfW - 3.5, -halfH - 3.5, baseW + 7, baseH + 7, 10);
       ctx.strokeStyle = isDark ? 'rgba(255, 208, 92, 0.96)' : 'rgba(220, 162, 34, 0.92)';
@@ -1475,9 +2222,13 @@ class InkWordDuelWebApp {
       ctx.stroke();
     }
 
-    // 狂暴金光 / 灼烧红晕 / 毒沼绿晕
+    if (u.poisonMs > 0) {
+      ctx.fillStyle = 'rgba(46, 168, 96, 0.3)';
+      this.roundRect(ctx, -halfW, -halfH, baseW, baseH, 8);
+      ctx.fill();
+    }
     if (u.burnMs > 0) {
-      ctx.fillStyle = u.slowMs > 0 ? 'rgba(46, 168, 96, 0.32)' : 'rgba(236, 82, 34, 0.28)';
+      ctx.fillStyle = 'rgba(236, 82, 34, 0.28)';
       this.roundRect(ctx, -halfW, -halfH, baseW, baseH, 8);
       ctx.fill();
     }
@@ -1488,7 +2239,6 @@ class InkWordDuelWebApp {
       ctx.stroke();
     }
 
-    // 主书法汉字（我方亮宣纸上深墨/朱红；敌方玄铁赤底上象牙暖白）
     ctx.fillStyle =
       u.owner === 0
         ? u.cfg.tier === 3
@@ -1500,7 +2250,6 @@ class InkWordDuelWebApp {
     ctx.textBaseline = 'middle';
     ctx.fillText(u.wordId, 0, 1);
 
-    // 眩晕/定身/策反角标
     const statusTag =
       u.betrayMs > 0
         ? '叛'
@@ -1510,9 +2259,12 @@ class InkWordDuelWebApp {
         ? '缚'
         : u.weakenMs > 0
         ? '弱'
+        : u.poisonMs > 0
+        ? '毒'
         : '';
     if (statusTag) {
-      ctx.fillStyle = u.betrayMs > 0 ? '#8e32c9' : '#c42b1c';
+      ctx.fillStyle =
+        u.betrayMs > 0 ? '#8e32c9' : statusTag === '毒' ? '#1f8452' : '#c42b1c';
       ctx.beginPath();
       ctx.arc(halfW - 2, -halfH + 2, 9, 0, Math.PI * 2);
       ctx.fill();
@@ -1523,7 +2275,6 @@ class InkWordDuelWebApp {
 
     ctx.restore();
 
-    // 血条 + 护盾条（我方青玉绿 vs 敌方朱砂红，深浅模式均带反差边框确保一眼看清）
     const barW = Math.min(54, baseW);
     const barX = anim.renderX - barW * 0.5;
     const barY = anim.renderY - halfH - 10;
@@ -1648,6 +2399,18 @@ class InkWordDuelWebApp {
     window.setTimeout(() => el.remove(), 950);
   }
 
+  private showGlobalToast(text: string): void {
+    if (this.toastHideTimer !== null) {
+      window.clearTimeout(this.toastHideTimer);
+    }
+    this.globalToastEl.textContent = text;
+    this.globalToastEl.classList.remove('hidden');
+    this.toastHideTimer = window.setTimeout(() => {
+      this.globalToastEl.classList.add('hidden');
+      this.toastHideTimer = null;
+    }, 2400);
+  }
+
   private triggerHitstop(ms: number): void {
     const end = performance.now() + ms;
     if (end > this.hitstopEndMs) this.hitstopEndMs = end;
@@ -1688,9 +2451,14 @@ class InkWordDuelWebApp {
     this.inkCountEl.textContent = String(s0.ink);
     this.doubleBadgeEl.classList.toggle('hidden', !s0.doubleNextDeploy);
 
+    const inTut = this.tutorialStep !== TutorialStep.INACTIVE && this.tutorialStep !== TutorialStep.COMPLETED;
     const sec = Math.max(0, this.sim.phaseTimerMs / 1000).toFixed(1);
-    if (this.tutorialStep !== TutorialStep.INACTIVE && this.tutorialStep !== TutorialStep.COMPLETED) {
+    this.waveStatusEl.classList.toggle('overtime', this.sim.isOvertime && !inTut);
+
+    if (inTut) {
       this.waveStatusEl.textContent = '首局演武 · 新手引导';
+    } else if (this.sim.isOvertime && this.sim.phase === MatchPhase.COMBAT) {
+      this.waveStatusEl.textContent = `决胜死斗 · 天火焚印 ${sec}s`;
     } else if (this.sim.phase === MatchPhase.PREP) {
       this.waveStatusEl.textContent = `第 ${this.sim.currentWave}/${this.sim.spec.maxWaves} 波 · 备战 ${sec}s`;
     } else if (this.sim.phase === MatchPhase.COMBAT) {
@@ -1701,49 +2469,212 @@ class InkWordDuelWebApp {
       this.waveStatusEl.textContent = '战局已定';
     }
 
-    const inTut = this.tutorialStep !== TutorialStep.INACTIVE && this.tutorialStep !== TutorialStep.COMPLETED;
+    if (!inTut) {
+      this.forecastPillEl.textContent = this.sim.getEnemyWaveForecast();
+    }
+
+    const remainOmni = Math.max(0, BattleSim.MAX_OMNI_PER_MATCH - s0.omniUsedCount);
+    this.adOmniSubEl.textContent = remainOmni > 0 ? `本局剩余 ${remainOmni}/${BattleSim.MAX_OMNI_PER_MATCH}` : '本局已用尽';
+
     this.drawBtn.disabled = inTut || s0.ink < 1 || s0.bench.length >= s0.benchCapacity;
     this.skipPrepBtn.disabled = inTut || this.sim.phase !== MatchPhase.PREP;
-    this.adOmniBtn.disabled = inTut || this.sim.phase === MatchPhase.FINISHED;
+    this.adOmniBtn.disabled = inTut || remainOmni <= 0 || this.sim.phase === MatchPhase.FINISHED;
     this.adExpandBtn.disabled = inTut || s0.benchCapacity >= 7 || this.sim.phase === MatchPhase.FINISHED;
   }
 
   private showSettlement(isWin: boolean, fromTutorial = false): void {
     this.settlementShown = true;
     this.debugDrawerEl.classList.add('hidden');
+    this.recipeQuickSheetEl.classList.add('hidden');
+    this.closeOmniChoicePopover();
+
+    const kind: BattleMatchKind = fromTutorial ? 'TUTORIAL' : this.matchKind;
+    const { earnedJade, nextCampaignStage } = WebProfileService.recordMatchSettlement(
+      kind,
+      isWin,
+      this.currentStage
+    );
+
     this.sound.playCinnabarStamp(isWin ? 'VICTORY' : 'NORMAL');
     this.sound.playVoice(isWin ? 'victory' : 'defeat', 'HIGH');
     this.settleStampEl.textContent = isWin ? '大捷' : '惜败';
     this.settleStampEl.classList.toggle('defeat', !isWin);
-    this.settleSubtitleEl.textContent = fromTutorial
-      ? '演武大捷 · 已悟 1+1 拆合之道'
-      : isWin
-      ? `第 ${this.currentStage} 关破阵成功！`
-      : `第 ${this.currentStage} 关功亏一篑，调整合字再战`;
+
+    if (kind === 'TUTORIAL') {
+      this.settleSubtitleEl.textContent = '演武大捷 · 已悟 1+1 拆合之道';
+      this.settleJadeRewardEl.textContent = '水墨大营已开启 · 初始获赠 80 墨玉';
+      this.nextLabelEl.textContent = '进入第 1 关正式博弈';
+      this.replayBtnEl.classList.remove('hidden');
+    } else if (kind === 'ARENA_SELF_TEST') {
+      this.settleSubtitleEl.textContent = isWin
+        ? '验阵结果：你的守擂阵被攻破（可继续调优阵位）'
+        : '验阵结果：守擂残阵固若金汤！';
+      this.settleJadeRewardEl.textContent = '自我验阵免损耗（不影响主线关数）';
+      this.nextLabelEl.textContent = '返回设擂台继续调阵';
+      this.replayBtnEl.classList.remove('hidden');
+    } else if (kind === 'ARENA_CHALLENGE') {
+      this.settleSubtitleEl.textContent = isWin
+        ? `破擂大捷！成功击碎【${this.activeArenaChallenge?.n ?? '擂主'}】残阵`
+        : '攻擂惜败 · 调整克制合字再破此阵';
+      this.settleJadeRewardEl.textContent = isWin
+        ? `+${earnedJade} 墨玉（含 +45 破擂重赏）已入大营待领池`
+        : `+${earnedJade} 墨玉慰劳已入大营待领池`;
+      this.nextLabelEl.textContent = isWin ? '返回水墨大营领赏' : '再战此擂';
+      this.replayBtnEl.classList.toggle('hidden', !isWin);
+    } else {
+      this.settleSubtitleEl.textContent = isWin
+        ? `第 ${this.currentStage} 关破阵成功！`
+        : `第 ${this.currentStage} 关功亏一篑，可回大营研习升阶再战`;
+      this.settleJadeRewardEl.textContent = `+${earnedJade} 墨玉战利品已入大营待领池`;
+      this.nextLabelEl.textContent = isWin ? `挑战第 ${nextCampaignStage} 关` : '再战本关';
+      this.replayBtnEl.classList.toggle('hidden', !isWin);
+    }
 
     this.settleStatsEl.innerHTML = `
-      <div><span class="settle-stat-val">${this.sim.currentWave}</span>波次</div>
+      <div><span class="settle-stat-val">${this.sim.isOvertime ? '死斗' : this.sim.currentWave}</span>波次</div>
       <div><span class="settle-stat-val">${this.mergeCountThisMatch}</span>合字次数</div>
       <div><span class="settle-stat-val">${this.deployCountThisMatch}</span>上阵字数</div>
     `;
-
-    if (isWin && !fromTutorial) {
-      localStorage.setItem(STORAGE_STAGE_KEY, String(this.currentStage + 1));
-    }
-
-    this.nextLabelEl.textContent = fromTutorial
-      ? '进入第 1 关正式博弈'
-      : isWin
-      ? `挑战第 ${this.currentStage + 1} 关`
-      : '再战本关';
-
-    // 战败时隐藏次级“再战本关”按钮，避免出现两个一模一样的按钮
-    this.replayBtnEl.classList.toggle('hidden', !isWin && !fromTutorial);
 
     this.settleModalEl.classList.remove('hidden');
   }
 
   private bindUiEvents(): void {
+    // 首页入口与操作
+    document.getElementById('btn-home-campaign')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playCinnabarStamp('NORMAL');
+      this.startStandardMatch(WebProfileService.getCurrentStage());
+    });
+
+    document.getElementById('btn-home-arena')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playUiTapOrBounce(false);
+      this.openArenaPanel();
+    });
+
+    document.getElementById('btn-open-codex')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playUiTapOrBounce(false);
+      this.openCodexPanel();
+    });
+
+    document.getElementById('btn-home-tutorial')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.startTutorialMatch();
+    });
+
+    document.getElementById('btn-claim-normal')?.addEventListener('click', () => {
+      this.sound.unlock();
+      const gain = WebProfileService.claimJadePool(false);
+      if (gain > 0) {
+        this.sound.playInkDroplet();
+        this.showGlobalToast(`入库 +${gain} 墨玉！`);
+        this.refreshHomeView();
+      }
+    });
+
+    document.getElementById('btn-claim-ad')?.addEventListener('click', () => {
+      this.sound.unlock();
+      const mult = WebProfileService.getDynamicAdMultiplier();
+      const gain = WebProfileService.claimJadePool(true);
+      if (gain > 0) {
+        this.sound.playCinnabarStamp('NORMAL');
+        this.showGlobalToast(`动态 ${mult}x 翻倍入库 +${gain} 墨玉！`);
+        this.refreshHomeView();
+      }
+    });
+
+    // 《千字兵谱》面板按钮
+    document.getElementById('btn-close-codex')?.addEventListener('click', () => {
+      this.sound.playUiTapOrBounce(false);
+      this.codexPanelEl.classList.add('hidden');
+      this.refreshHomeView();
+    });
+
+    this.btnCodexRubbingEl.addEventListener('click', () => {
+      this.sound.unlock();
+      const gain = WebProfileService.claimFirstRubbingJade(this.selectedCodexWordId);
+      if (gain > 0) {
+        this.sound.playCinnabarStamp('NORMAL');
+        this.showGlobalToast(`初见拓印礼：+${gain} 墨玉！`);
+        this.renderCodexPanel();
+        this.refreshHomeView();
+      }
+    });
+
+    this.btnCodexUpgradeEl.addEventListener('click', () => {
+      this.sound.unlock();
+      const cfg = this.baseWordMap.get(this.selectedCodexWordId);
+      if (!cfg) return;
+      if (WebProfileService.tryUpgradeWord(cfg.id, cfg.tier)) {
+        const lv = WebProfileService.getWordLevel(cfg.id);
+        this.sound.playComboMerge(1.14, cfg.tier);
+        this.showGlobalToast(`【${cfg.id}】研习升至 +${lv} 阶（属性 +${lv * 8}%）！`);
+        this.renderCodexPanel();
+        this.refreshHomeView();
+      } else {
+        this.sound.playUiTapOrBounce(true);
+      }
+    });
+
+    // 【设擂斗字】面板按钮
+    document.getElementById('btn-close-arena')?.addEventListener('click', () => {
+      this.sound.playUiTapOrBounce(false);
+      this.arenaPanelEl.classList.add('hidden');
+      this.refreshHomeView();
+    });
+
+    document.getElementById('btn-arena-selftest')?.addEventListener('click', () => {
+      this.sound.unlock();
+      const saved = this.saveCurrentArenaDraft();
+      if (saved) {
+        this.startArenaMatch(saved, true);
+      }
+    });
+
+    document.getElementById('btn-arena-share')?.addEventListener('click', () => {
+      this.sound.unlock();
+      void this.shareCurrentArenaDraft();
+    });
+
+    document.getElementById('btn-accept-challenge')?.addEventListener('click', () => {
+      this.sound.unlock();
+      if (this.incomingFriendArena) {
+        const target = this.incomingFriendArena;
+        this.incomingFriendArena = null;
+        this.startArenaMatch(target, false);
+      }
+    });
+
+    document.getElementById('btn-dismiss-challenge')?.addEventListener('click', () => {
+      this.sound.playUiTapOrBounce(false);
+      this.arenaChallengeModalEl.classList.add('hidden');
+      this.showHomeScreen();
+    });
+
+    // 局内顶部与主操按钮
+    document.getElementById('btn-go-home')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playUiTapOrBounce(false);
+      this.showHomeScreen();
+    });
+
+    document.getElementById('btn-recipe-book')?.addEventListener('click', () => {
+      this.sound.playUiTapOrBounce(false);
+      this.debugDrawerEl.classList.add('hidden');
+      this.recipeQuickSheetEl.classList.toggle('hidden');
+    });
+
+    document.getElementById('btn-recipe-close')?.addEventListener('click', () => {
+      this.recipeQuickSheetEl.classList.add('hidden');
+    });
+
+    this.omniChoiceBackdropEl.addEventListener('click', () => {
+      this.sound.playUiTapOrBounce(true);
+      this.closeOmniChoicePopover();
+    });
+
     this.drawBtn.addEventListener('click', () => {
       this.sound.unlock();
       const drawn = this.sim.drawRootToBench(0);
@@ -1764,41 +2695,52 @@ class InkWordDuelWebApp {
 
     this.adOmniBtn.addEventListener('click', () => {
       this.sound.unlock();
-      this.sim.grantOmniInk(0);
-      this.sound.playCinnabarStamp('NORMAL');
-      this.showSpellBanner('神来之笔 · 获【★万能墨滴】');
-      this.sim.drainEvents((ev) => this.handleSimEvent(ev));
-      this.renderBench();
+      const slot = this.sim.grantOmniInk(0);
+      if (slot >= 0) {
+        this.sound.playCinnabarStamp('NORMAL');
+        this.showSpellBanner('神来之笔 · 获【★万能墨滴】', true);
+        this.sim.drainEvents((ev) => this.handleSimEvent(ev));
+        this.renderBench();
+      } else {
+        this.sound.playUiTapOrBounce(true);
+        this.showSpellBanner('本局神来之笔已达 2 次上限', true);
+      }
     });
 
     this.adExpandBtn.addEventListener('click', () => {
       this.sound.unlock();
       this.sim.expandBenchViaAd(0, 7, 2);
       this.sound.playInkDroplet();
-      this.showSpellBanner('扩充砚台 · 7 格 + 2 墨');
+      this.showSpellBanner('扩充砚台 · 7 格 + 2 墨', true);
       this.sim.drainEvents((ev) => this.handleSimEvent(ev));
       this.renderBench();
     });
 
-    this.themeBtn.addEventListener('click', () => {
+    const toggleThemeHandler = () => {
       this.sound.unlock();
       this.sound.playUiTapOrBounce(false);
       const next: ThemeMode = this.themeMode === 'dark' ? 'light' : 'dark';
       localStorage.setItem(STORAGE_THEME_KEY, next);
       this.applyTheme(next);
-    });
+    };
+    this.themeBtn.addEventListener('click', toggleThemeHandler);
+    this.homeThemeBtn.addEventListener('click', toggleThemeHandler);
 
-    this.muteBtn.addEventListener('click', () => {
+    const toggleMuteHandler = () => {
       const muted = this.sound.toggleMute();
-      this.muteBtn.classList.toggle('muted', muted);
-      this.muteBtn.textContent = muted ? '静' : '音';
-      this.muteBtn.setAttribute('aria-pressed', String(muted));
-      this.muteBtn.title = muted ? '已静音（点击开启音效）' : '静音/开启音效';
-    });
+      for (const btn of [this.muteBtn, this.homeMuteBtn]) {
+        btn.classList.toggle('muted', muted);
+        btn.textContent = muted ? '静' : '音';
+        btn.setAttribute('aria-pressed', String(muted));
+        btn.title = muted ? '已静音（点击开启音效）' : '静音/开启音效';
+      }
+    };
+    this.muteBtn.addEventListener('click', toggleMuteHandler);
+    this.homeMuteBtn.addEventListener('click', toggleMuteHandler);
 
     this.skipTutBtn.addEventListener('click', () => {
       this.sound.unlock();
-      localStorage.setItem(STORAGE_TUT_DONE_KEY, '1');
+      WebProfileService.markTutorialDone();
       this.startStandardMatch(1);
     });
 
@@ -1818,26 +2760,44 @@ class InkWordDuelWebApp {
 
     document.getElementById('btn-next-match')?.addEventListener('click', () => {
       this.sound.unlock();
-      if (this.tutorialStep === TutorialStep.COMPLETED) {
+      if (this.matchKind === 'TUTORIAL') {
         this.startStandardMatch(1);
-      } else if (this.sim.winner === 0) {
-        this.startStandardMatch(this.currentStage + 1);
+      } else if (this.matchKind === 'ARENA_SELF_TEST') {
+        this.showHomeScreen();
+        this.openArenaPanel();
+      } else if (this.matchKind === 'ARENA_CHALLENGE') {
+        if (this.sim.winner === 0 || !this.activeArenaChallenge) {
+          this.showHomeScreen();
+        } else {
+          this.startArenaMatch(this.activeArenaChallenge, false);
+        }
       } else {
-        this.startStandardMatch(this.currentStage);
+        this.startStandardMatch(WebProfileService.getCurrentStage());
       }
     });
 
     document.getElementById('btn-replay-match')?.addEventListener('click', () => {
       this.sound.unlock();
-      if (this.tutorialStep === TutorialStep.COMPLETED) {
+      if (this.matchKind === 'TUTORIAL') {
         this.startTutorialMatch();
+      } else if (this.matchKind === 'ARENA_SELF_TEST' && this.activeArenaChallenge) {
+        this.startArenaMatch(this.activeArenaChallenge, true);
+      } else if (this.matchKind === 'ARENA_CHALLENGE' && this.activeArenaChallenge) {
+        this.startArenaMatch(this.activeArenaChallenge, false);
       } else {
         this.startStandardMatch(this.currentStage);
       }
     });
 
+    document.getElementById('btn-settle-home')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playUiTapOrBounce(false);
+      this.showHomeScreen();
+    });
+
     // 调试抽屉开关与按钮
     document.getElementById('btn-debug-toggle')?.addEventListener('click', () => {
+      this.recipeQuickSheetEl.classList.add('hidden');
       this.debugDrawerEl.classList.toggle('hidden');
     });
     document.getElementById('btn-debug-close')?.addEventListener('click', () => {
@@ -1847,10 +2807,13 @@ class InkWordDuelWebApp {
     this.debugDrawerEl.querySelectorAll<HTMLButtonElement>('[data-stage]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.stage;
-        if (key === 'tut') {
+        if (key === 'home') {
+          WebProfileService.markTutorialDone();
+          this.showHomeScreen();
+        } else if (key === 'tut') {
           this.startTutorialMatch();
         } else {
-          localStorage.setItem(STORAGE_TUT_DONE_KEY, '1');
+          WebProfileService.markTutorialDone();
           this.startStandardMatch(Number(key) || 1);
         }
         this.debugDrawerEl.classList.add('hidden');
@@ -1871,10 +2834,23 @@ class InkWordDuelWebApp {
       this.refreshHud();
     });
 
+    document.getElementById('btn-debug-overtime')?.addEventListener('click', () => {
+      if (this.tutorialStep !== TutorialStep.INACTIVE) {
+        this.startStandardMatch(3);
+      }
+      this.sim.currentWave = this.sim.spec.maxWaves;
+      this.sim.skipPrepAndStartCombat();
+      this.sim.phaseTimerMs = 100;
+      this.sim.step(100);
+      this.sim.drainEvents((ev) => this.handleSimEvent(ev));
+      this.debugDrawerEl.classList.add('hidden');
+    });
+
     document.getElementById('btn-debug-rescue')?.addEventListener('click', () => {
       if (this.tutorialStep !== TutorialStep.INACTIVE) {
         this.startStandardMatch(3);
       }
+      this.sim.setRescueFreezeEnabled(true);
       this.sim.skipPrepAndStartCombat();
       this.sim.sides[0].rescueUsed = false;
       this.sim.sides[0].commanderHp = 30;
@@ -1915,15 +2891,16 @@ class InkWordDuelWebApp {
   private applyTheme(mode: ThemeMode): void {
     this.themeMode = mode;
     document.documentElement.dataset.theme = mode;
-    if (this.themeBtn) {
-      const isDark = mode === 'dark';
-      this.themeBtn.textContent = isDark ? '昼' : '夜';
-      this.themeBtn.setAttribute('aria-pressed', String(isDark));
-      this.themeBtn.title = isDark ? '当前深色模式（点击切至浅色熟宣）' : '当前浅色模式（点击切至深色夜墨）';
+    const isDark = mode === 'dark';
+    for (const btn of [this.themeBtn, this.homeThemeBtn]) {
+      if (!btn) continue;
+      btn.textContent = isDark ? '昼' : '夜';
+      btn.setAttribute('aria-pressed', String(isDark));
+      btn.title = isDark ? '当前深色模式（点击切至浅色熟宣）' : '当前浅色模式（点击切至深色夜墨）';
     }
   }
 
-  private populateDebugTools(): void {
+  private populateDebugAndPlayerRecipes(): void {
     const options: Array<{ value: string; label: string }> = [
       { value: OMNI_WORD_ID, label: '★ 万能墨滴（通配）' },
       ...WORDS_DB.roots.map((w) => ({ value: w.id, label: `[1阶] ${w.id} · ${w.name}` })),
@@ -1938,6 +2915,17 @@ class InkWordDuelWebApp {
 
     this.debugRecipeListEl.innerHTML = WORDS_DB.recipes
       .map((r) => `<div class="recipe-item">${r.partA}+${r.partB}=${r.resultId}</div>`)
+      .join('');
+
+    this.playerRecipeListEl.innerHTML = WORDS_DB.recipes
+      .map((r) => {
+        const cfg = this.baseWordMap.get(r.resultId);
+        const role = cfg ? getArchetypeRoleBadge(cfg.archetype) : null;
+        return `<div class="player-recipe-chip">
+          <span class="player-recipe-formula">${r.partA} + ${r.partB} → 【${r.resultId}】</span>
+          <span class="player-recipe-tag">${cfg?.tier ?? 2}阶${role?.short ?? ''}·${cfg?.tagLabel ?? ''}</span>
+        </div>`;
+      })
       .join('');
   }
 }

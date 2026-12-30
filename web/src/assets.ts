@@ -2,6 +2,7 @@
 // 统一通过 Vite 静态导入全部生产级水墨贴图、8 套透明序列帧图集与 14 句国风吟诵配音
 
 import bgBattleScrollUrl from '../../assets/main_bundle/textures/bg/bg_battle_scroll.webp';
+import bgHomeCampUrl from '../../assets/main_bundle/textures/bg/bg_home_camp.webp';
 import bgXuanPaperUrl from '../../assets/main_bundle/textures/bg/bg_xuan_paper_tile.webp';
 import tileFrameT1Url from '../../assets/main_bundle/textures/ui/tile_frame_t1.webp';
 import tileFrameT2Url from '../../assets/main_bundle/textures/ui/tile_frame_t2.webp';
@@ -15,6 +16,9 @@ import uiCommanderSealEnemyUrl from '../../assets/main_bundle/textures/ui/ui_com
 import propBronzePaperweightUrl from '../../assets/main_bundle/textures/ui/prop_bronze_paperweight.webp';
 import stampVictoryUrl from '../../assets/main_bundle/textures/ui/stamp_victory.webp';
 import stampDefeatUrl from '../../assets/main_bundle/textures/ui/stamp_defeat.webp';
+import uiHomeBtnCampaignUrl from '../../assets/main_bundle/textures/ui/ui_home_btn_campaign.webp';
+import uiHomeBtnArenaUrl from '../../assets/main_bundle/textures/ui/ui_home_btn_arena.webp';
+import shareArenaCardUrl from '../../assets/remote_bundle/marketing/share_arena_card.webp';
 
 // 8 套透明序列帧图集（4 核心首包 + 4 远程高阶）
 import vfxMergeCinnabarUrl from '../../assets/main_bundle/vfx/vfx_merge_cinnabar_sheet.webp';
@@ -80,6 +84,7 @@ export interface WebVfxSheetMeta {
 
 export const WEB_TEXTURE_URLS = {
   bgBattleScroll: bgBattleScrollUrl,
+  bgHomeCamp: bgHomeCampUrl,
   bgXuanPaper: bgXuanPaperUrl,
   tileFrameT1: tileFrameT1Url,
   tileFrameT2: tileFrameT2Url,
@@ -93,6 +98,9 @@ export const WEB_TEXTURE_URLS = {
   propBronzePaperweight: propBronzePaperweightUrl,
   stampVictory: stampVictoryUrl,
   stampDefeat: stampDefeatUrl,
+  uiHomeBtnCampaign: uiHomeBtnCampaignUrl,
+  uiHomeBtnArena: uiHomeBtnArenaUrl,
+  shareArenaCard: shareArenaCardUrl,
 } as const;
 
 export const WEB_VFX_SHEETS: Record<WebVfxKey, WebVfxSheetMeta> = {
@@ -272,6 +280,7 @@ export class WebAssetPreloader {
   private injectCssVariables(): void {
     const root = document.documentElement.style;
     root.setProperty('--art-battle-scroll', `url("${WEB_TEXTURE_URLS.bgBattleScroll}")`);
+    root.setProperty('--art-home-camp', `url("${WEB_TEXTURE_URLS.bgHomeCamp}")`);
     root.setProperty('--art-xuan-paper', `url("${WEB_TEXTURE_URLS.bgXuanPaper}")`);
     root.setProperty('--art-tile-t1', `url("${WEB_TEXTURE_URLS.tileFrameT1}")`);
     root.setProperty('--art-tile-t2', `url("${WEB_TEXTURE_URLS.tileFrameT2}")`);
@@ -285,5 +294,8 @@ export class WebAssetPreloader {
     root.setProperty('--art-paperweight', `url("${WEB_TEXTURE_URLS.propBronzePaperweight}")`);
     root.setProperty('--art-stamp-victory', `url("${WEB_TEXTURE_URLS.stampVictory}")`);
     root.setProperty('--art-stamp-defeat', `url("${WEB_TEXTURE_URLS.stampDefeat}")`);
+    root.setProperty('--art-btn-campaign', `url("${WEB_TEXTURE_URLS.uiHomeBtnCampaign}")`);
+    root.setProperty('--art-btn-arena', `url("${WEB_TEXTURE_URLS.uiHomeBtnArena}")`);
+    root.setProperty('--art-share-card', `url("${WEB_TEXTURE_URLS.shareArenaCard}")`);
   }
 }
