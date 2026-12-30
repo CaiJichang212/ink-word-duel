@@ -478,10 +478,10 @@ export class SoundJuiceService extends Component {
 
     const nowMs = performance.now();
     if (priority !== 'HIGH') {
-      // 同一神字在 2.4 秒内（例如刚合出立刻落子）不重复吟诵；不同神字间隔 >= 220ms
+      // 同一神字在 2.4 秒内（例如刚合出立刻落子）不重复吟诵；保护前一句至少播完核心 900ms 防连放腰斩
       const prevSame = this.lastVoiceWordTimestamp.get(key) ?? -9999;
       if (nowMs - prevSame < 2400) return;
-      if (nowMs - this.lastAnyVoiceMs < 220) return;
+      if (nowMs - this.lastAnyVoiceMs < 900) return;
     }
 
     this.lastVoiceWordTimestamp.set(key, nowMs);

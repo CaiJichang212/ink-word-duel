@@ -181,6 +181,8 @@ export class BattleSceneController extends Component {
   // 15 秒首局新手引导状态机
   private tutorialStep: TutorialStep = TutorialStep.INACTIVE;
   private tutorialSimPaused = false;
+  private matchMode: 'TUTORIAL' | 'CAMPAIGN' | 'ARENA_CHALLENGE' = 'CAMPAIGN';
+  private currentStageNumber = 1;
   private guideGraphics: Graphics | null = null;
   private guidePointerNode: Node | null = null;
   private guideAnimPhase = 0;
@@ -222,7 +224,7 @@ export class BattleSceneController extends Component {
     if (shouldRunTutorial) {
       this.startTutorialMatch();
     } else {
-      const stageIdx = Math.max(2, Number(sys.localStorage.getItem(STORAGE_STAGE_KEY) || '2'));
+      const stageIdx = Math.max(1, Number(sys.localStorage.getItem(STORAGE_STAGE_KEY) || '1'));
       this.startStandardMatch(stageIdx);
     }
   }
@@ -268,15 +270,17 @@ export class BattleSceneController extends Component {
     if (!this.db) return;
     this.clearCurrentMatchViews();
 
+    this.matchMode = 'CAMPAIGN';
+    this.currentStageNumber = Math.max(1, stageNumber);
     this.tutorialStep = TutorialStep.INACTIVE;
     this.tutorialSimPaused = false;
     this.clearGuideVisuals();
 
-    // 第 2 关采用温和 AI 巩固信心；第 3 关及每逢 3 的波峰关启用近失导演制造看广告钩子
+    // 第 1 关采用新手温和 AI 建立信心；第 3 关及每逢 3 的波峰关启用近失导演制造看广告钩子
     let aiMode: DirectorMode = 'NORMAL_AI';
-    if (stageNumber <= 2) {
+    if (this.currentStageNumber === 1) {
       aiMode = 'STAGE1_EASY_AI';
-    } else if (stageNumber % 3 === 0) {
+    } else if (this.currentStageNumber % 3 === 0) {
       aiMode = 'STAGE3_NEAR_MISS_AI';
     }
 
@@ -306,10 +310,12 @@ export class BattleSceneController extends Component {
   public startFriendArenaMatch(arena: ArenaFormationPayload): void {
     if (!this.db) return;
     this.clearCurrentMatchViews();
+    this.matchMode = 'ARENA_CHALLENGE';
     this.tutorialStep = TutorialStep.INACTIVE;
     this.tutorialSimPaused = false;
     this.clearGuideVisuals();
 
+    const playedCount = Number(sys.localStorage.getItem(STORAGE_MATCH_COUNT_KEY) || '0');
     const enemyDb = this.baseDb ?? this.db;
     this.battleSim = new BattleSim(enemyDb, {
       seed: Date.now(),
@@ -318,7 +324,8 @@ export class BattleSceneController extends Component {
       side0Db: this.db,
       side1Db: enemyDb,
       arenaDefenseUnits: arena.u,
-      enableRescueFreeze: true,
+      side0BonusStartingInk: 2,
+      enableRescueFreeze: playedCount >= 3,
     });
     this.battleSim.drainEvents((ev) => this.handleSimEvent(ev));
     this.syncBenchUI();
@@ -334,6 +341,7 @@ export class BattleSceneController extends Component {
   public startTutorialMatch(): void {
     if (!this.db) return;
     this.clearCurrentMatchViews();
+    this.matchMode = 'TUTORIAL';
 
     this.battleSim = new BattleSim(this.db, {
       seed: 20270101,
@@ -394,10 +402,12 @@ export class BattleSceneController extends Component {
   public async onClickAdOmniInk(): Promise<void> {
     if (!this.battleSim || this.isAdRequestBusy || this.tutorialStep !== TutorialStep.INACTIVE) return;
     if (this.battleSim.phase === MatchPhase.FINISHED) return;
+    if (this.battleSim.sides[0].omniUsedCount >= BattleSim.MAX_OMNI_PER_MATCH) return;
 
     const ok = await this.requestRewardedAd('OMNI_INK');
     if (ok && this.battleSim) {
       const slot = this.battleSim.grantOmniInk(0);
+      if (slot < 0) return;
       this.battleSim.drainEvents((ev) => this.handleSimEvent(ev));
       const omniTile = this.benchTiles[slot];
       if (omniTile) {
@@ -444,7 +454,7 @@ export class BattleSceneController extends Component {
   /** 结算面板点击【下一关 / 再战一局】 */
   public onClickNextMatch(): void {
     if (this.settlementPopupNode) this.settlementPopupNode.active = false;
-    const nextStage = Math.max(2, Number(sys.localStorage.getItem(STORAGE_STAGE_KEY) || '2'));
+    const nextStage = Math.max(1, Number(sys.localStorage.getItem(STORAGE_STAGE_KEY) || '1'));
     this.startStandardMatch(nextStage);
   }
 
@@ -479,12 +489,11 @@ export class BattleSceneController extends Component {
 
     PlayerProfileService.recordBattleWordDiscovered(mergedId);
 
-    // 原地回收被拖拽字块，保留目标字块播放朱砂盖印弹性砸落动效
+    // 原地回收被拖拽字块，保留目标字块播放朱砂盖印弹性砸落动效（语音统一留在上阵/施法高光瞬间播放，防腰斩）
     this.benchTiles.splice(fromSlot, 1);
     this.recycleTileNode(sourceTile);
     this.reindexAndLayoutBenchTiles();
     targetTile.playUpgradeStampAnim(mergedId);
-    SoundJuiceService.ensureInstance().playVoiceForWord(mergedId);
 
     // 推进新手首局引导状态机
     if (this.tutorialStep === TutorialStep.MERGE_FIRE_TO_YAN && mergedId === '炎') {
@@ -514,6 +523,12 @@ export class BattleSceneController extends Component {
 
     const coord = this.worldToBoardCoord(dropWorldPos, sourceTile.wordId);
     if (!coord) return false; // 落在棋盘矩形外，返回 false 触发 InkTileNode 无惩罚弹性归位
+
+    // 空场无效施法保护：0 目标时弹回砚台免吞牌
+    if (this.tutorialStep === TutorialStep.INACTIVE) {
+      const check = this.battleSim.canCastSpellMeaningfully(0, sourceTile.wordId);
+      if (!check.ok) return false;
+    }
 
     // 引导期锁定投放至中路（col = 1）以精准命中教学敌军
     const deployCol =
@@ -547,13 +562,13 @@ export class BattleSceneController extends Component {
       this.tutorialStep = TutorialStep.COMPLETED;
       this.tutorialSimPaused = false;
       this.clearGuideVisuals();
-      // 【焚】引爆木阵清屏后，余波直接震碎敌方教学将印触发 15 秒“大捷”高潮
+      // 【焚】引爆木阵清屏后，留足 1.15 秒播放“引木成焚！”配音与爆破特效，再弹出“大捷”大印防掐音
       this.scheduleOnce(() => {
         if (!this.battleSim || this.battleSim.phase === MatchPhase.FINISHED) return;
         this.battleSim.sides[1].commanderHp = 0;
         this.refreshCommanderHud();
         this.presentMatchSettlement(0);
-      }, 0.38);
+      }, 1.15);
     }
 
     return true;
@@ -606,8 +621,8 @@ export class BattleSceneController extends Component {
 
     const cfg = this.battleSim.getWordConfig(wordId);
     if (!cfg || cfg.spawnCount <= 0) {
-      // 法术与诡道牌无需指定实体出生 Y
-      return { col };
+      // 范围/指向法术同步传入玩家松手逻辑 Y 坐标，实现精准瞄准
+      return { col, customY: Math.max(0.35, Math.min(4.65, rawLogicalY)) };
     }
 
     // 实体兵种与建筑钳制在我方半场内，哪怕玩家手滑拖过河界也能顺畅落子前线
@@ -1074,7 +1089,9 @@ export class BattleSceneController extends Component {
         JuiceManager.instance?.playSpellVfx(wordId, cfg.skill.effectKey, worldCenter, scale);
       }
     }
-    SoundJuiceService.ensureInstance().playVoiceForWord(wordId);
+    if (side === 0) {
+      SoundJuiceService.ensureInstance().playVoiceForWord(wordId);
+    }
 
     const banner = this.acquireFloatLabelNode();
     layer.addChild(banner);
@@ -1159,20 +1176,31 @@ export class BattleSceneController extends Component {
     this.clearGuideVisuals();
 
     const isWin = winnerSide === 0;
-    // 记录首局引导完赛与累计局数
     sys.localStorage.setItem(STORAGE_TUTORIAL_KEY, '1');
-    const prevCount = Number(sys.localStorage.getItem(STORAGE_MATCH_COUNT_KEY) || '0');
-    sys.localStorage.setItem(STORAGE_MATCH_COUNT_KEY, String(prevCount + 1));
+    if (!sys.localStorage.getItem(STORAGE_STAGE_KEY)) {
+      sys.localStorage.setItem(STORAGE_STAGE_KEY, '1');
+    }
 
-    if (isWin) {
+    if (this.matchMode !== 'TUTORIAL') {
+      const prevCount = Number(sys.localStorage.getItem(STORAGE_MATCH_COUNT_KEY) || '0');
+      sys.localStorage.setItem(STORAGE_MATCH_COUNT_KEY, String(prevCount + 1));
+    }
+
+    if (this.matchMode === 'CAMPAIGN' && isWin) {
       const curStage = Math.max(1, Number(sys.localStorage.getItem(STORAGE_STAGE_KEY) || '1'));
-      sys.localStorage.setItem(STORAGE_STAGE_KEY, String(curStage + 1));
+      if (this.currentStageNumber >= curStage) {
+        sys.localStorage.setItem(STORAGE_STAGE_KEY, String(curStage + 1));
+      }
     }
 
     JuiceManager.instance?.triggerScreenShake(isWin ? 9 : 4, 0.25);
     SoundJuiceService.ensureInstance().playCinnabarStamp(isWin ? 'VICTORY' : 'NORMAL');
     SoundJuiceService.ensureInstance().playVoice(isWin ? 'victory' : 'defeat', 'HIGH');
-    PlayerProfileService.depositBattleSettlementJade(isWin ? 30 : 10);
+    if (this.matchMode === 'ARENA_CHALLENGE') {
+      PlayerProfileService.depositBattleSettlementJade(isWin ? 75 : 12);
+    } else if (this.matchMode === 'CAMPAIGN') {
+      PlayerProfileService.depositBattleSettlementJade(isWin ? 30 : 10);
+    }
     // 若在结算面板新增【返回水墨大营】按钮，回调执行：director.loadScene('Home');
 
     const stampSf = InkAssetService.getSpriteFrame(isWin ? 'stamp_victory' : 'stamp_defeat');

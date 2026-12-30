@@ -860,10 +860,15 @@ export class HomeSceneController extends Component {
       if (isUnlocked && recipe) {
         this.detailRecipeLabel.string = `合成兵法：${recipe.partA} + ${recipe.partB} → ${cfg.id}`;
       } else if (recipe) {
-        // 未解锁时半遮盖配方留出探索悬念，并提示里程碑关数
-        const orderIndex = this.db.synthesized.findIndex((w) => w.id === wordId);
-        const unlockStage = Math.max(2, orderIndex * 3 + 1);
-        this.detailRecipeLabel.string = `拆字线索：${recipe.partA} + ？ → ？  |  通关第 ${unlockStage} 关或实战合出即点亮`;
+        // 未解锁时半遮盖配方留出探索悬念，并精确跳过初始已默认点亮的 炎/林 计算里程碑关数
+        let milestoneIdx = 0;
+        for (const w of this.db.synthesized) {
+          if (w.id === '炎' || w.id === '林') continue;
+          milestoneIdx++;
+          if (w.id === wordId) break;
+        }
+        const unlockStage = Math.max(3, milestoneIdx * 3);
+        this.detailRecipeLabel.string = `拆字线索：${recipe.partA} + ？ → ？  |  闯过第 ${unlockStage} 关或实战合出即点亮`;
       }
     }
 
@@ -1261,12 +1266,41 @@ export class HomeSceneController extends Component {
       const decoded = decodeURIComponent(encodedArena);
       if (computeUtf8ByteLength(decoded) > 500) return;
       const parsed = JSON.parse(decoded) as ArenaFormationPayload;
-      if (parsed.v === 1 && Array.isArray(parsed.u) && parsed.u.length > 0) {
-        this.pendingFriendArena = parsed;
-        const summary = parsed.u.map((item) => item.w).join(' · ');
+      if (
+        parsed.v !== 1 ||
+        !Array.isArray(parsed.u) ||
+        parsed.u.length === 0 ||
+        parsed.u.length > PlayerProfileService.ARENA_MAX_UNITS
+      ) {
+        return;
+      }
+
+      const cleanUnits: ArenaUnitSnap[] = [];
+      let totalInk = 0;
+      for (const item of parsed.u) {
+        if (!item || typeof item.w !== 'string') return;
+        const cfg = this.wordMap.get(item.w);
+        if (!cfg || cfg.spawnCount <= 0) return;
+        totalInk += getWordArenaInkCost(cfg.tier);
+        if (totalInk > PlayerProfileService.ARENA_MAX_INK) return;
+        cleanUnits.push({
+          w: cfg.id,
+          c: Math.max(0, Math.min(2, Math.round(Number(item.c) || 0))),
+          y: Math.max(3.2, Math.min(4.3, Number(item.y) || 3.35)),
+        });
+      }
+
+      if (cleanUnits.length > 0) {
+        this.pendingFriendArena = {
+          v: 1,
+          n: String(parsed.n || '墨客擂主').slice(0, 8),
+          s: Math.max(1, Math.floor(Number(parsed.s) || 1)),
+          u: cleanUnits,
+        };
+        const summary = cleanUnits.map((item) => item.w).join(' · ');
         if (this.incomingChallengeDescLabel) {
           this.incomingChallengeDescLabel.string =
-            `【${parsed.n}】（第 ${parsed.s} 关段位）设下守擂残阵：\n【${summary}】\n破阵大捷可额外获赠 45 墨玉！`;
+            `【${this.pendingFriendArena.n}】（第 ${this.pendingFriendArena.s} 关段位）设下守擂残阵：\n【${summary}】\n破阵大捷可获 75 墨玉（含 +45 破擂重赏）！`;
         }
         if (this.incomingChallengePopupNode) {
           this.incomingChallengePopupNode.active = true;
