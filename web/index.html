@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>一字千军 · 水墨汉字斗法</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app-desk">
+      <main id="game-stage" class="xuan-paper">
+        <!-- 顶部 15%：敌方主帅将印与波次信息 -->
+        <header id="top-hud" class="hud-panel top-hud">
+          <div class="hud-row">
+            <div class="commander-badge enemy-badge">
+              <span class="seal-chip enemy-seal">敌帅</span>
+              <div class="hp-group">
+                <div class="hp-header">
+                  <span id="stage-title" class="stage-title">首局演武 · 新手引导</span>
+                  <span id="enemy-hp-text" class="hp-num">1500 / 1500</span>
+                </div>
+                <div class="hp-track">
+                  <div id="enemy-hp-fill" class="hp-fill enemy-fill" style="width: 100%"></div>
+                </div>
+              </div>
+            </div>
+            <div class="top-tools">
+              <button id="btn-theme" class="icon-pill theme-pill" title="切换深色/浅色模式" aria-pressed="false">夜</button>
+              <button id="btn-mute" class="icon-pill" title="静音/开启音效" aria-pressed="false">音</button>
+              <button id="btn-debug-toggle" class="icon-pill debug-pill" title="展开调试抽屉">调</button>
+            </div>
+          </div>
+
+          <div class="wave-bar">
+            <span id="wave-status" class="wave-status">第 1 / 5 波 · 备战拆合 10.0s</span>
+            <span id="forecast-pill" class="forecast-pill">按住字块即可预览 1+1 合成</span>
+            <button id="btn-skip-tut" class="mini-link hidden">跳过引导</button>
+          </div>
+        </header>
+
+        <!-- 引导提示横幅（独立置于棋盘上方，零遮挡第 0 行敌阵） -->
+        <div id="guide-banner" class="guide-banner hidden">
+          <span id="guide-text">按住【火】拖到另一【火】上 → 合出【炎】</span>
+        </div>
+
+        <!-- 中部 50%：3×5 楚河汉界水墨棋盘 -->
+        <section id="battlefield-shell" class="battlefield-shell">
+          <div id="shake-root" class="shake-root">
+            <canvas id="battle-canvas"></canvas>
+            <!-- 青铜龙纹镇纸砸屏演出浮层 -->
+            <div id="paperweight-slam-layer" class="paperweight-slam-layer hidden"></div>
+            <!-- 法术大字印章浮层 -->
+            <div id="spell-banner-layer" class="spell-banner-layer"></div>
+          </div>
+        </section>
+
+        <!-- 底部 35%：我方主帅、墨滴、砚台手牌与 IAA 操作区 -->
+        <footer id="bottom-deck" class="bottom-deck">
+          <div class="ally-row">
+            <div class="commander-badge ally-badge">
+              <span class="seal-chip ally-seal">我帅</span>
+              <div class="hp-group">
+                <div class="hp-header">
+                  <span class="ally-label">我方将印</span>
+                  <span id="ally-hp-text" class="hp-num">1500 / 1500</span>
+                </div>
+                <div class="hp-track">
+                  <div id="ally-hp-fill" class="hp-fill ally-fill" style="width: 100%"></div>
+                </div>
+              </div>
+            </div>
+            <div class="ink-meter" title="当前可用抽字墨滴">
+              <span class="ink-drop-icon">墨</span>
+              <span id="ink-count" class="ink-count">5</span>
+              <span id="double-badge" class="double-badge hidden">沓×2</span>
+            </div>
+          </div>
+
+          <!-- 砚台备战槽（5~7 格） -->
+          <div id="bench-tray" class="bench-tray" aria-label="砚台备战合成槽"></div>
+
+          <!-- 主操按钮 + IAA 模拟入口 -->
+          <div class="action-grid">
+            <button id="btn-draw" class="ink-btn primary-btn">
+              <span class="btn-main">抽字墨池</span>
+              <span class="btn-sub">消耗 1 墨滴</span>
+            </button>
+            <button id="btn-skip-prep" class="ink-btn combat-btn">
+              <span class="btn-main">击鼓出击</span>
+              <span class="btn-sub">提前开战</span>
+            </button>
+            <button id="btn-ad-omni" class="ink-btn ad-btn">
+              <span class="btn-main">★ 万能墨滴</span>
+              <span class="btn-sub">激励视频模拟</span>
+            </button>
+            <button id="btn-ad-expand" class="ink-btn ad-btn">
+              <span class="btn-main">扩充砚台</span>
+              <span class="btn-sub">7 格 + 2 墨</span>
+            </button>
+          </div>
+        </footer>
+
+        <!-- 拖拽浮层与新手虚线手势层 -->
+        <svg id="guide-svg" class="guide-svg" aria-hidden="true">
+          <defs>
+            <marker
+              id="guide-arrow"
+              markerWidth="8"
+              markerHeight="8"
+              refX="6"
+              refY="4"
+              orient="auto"
+            >
+              <path class="guide-arrow-head" d="M0,1 L7,4 L0,7 Z"></path>
+            </marker>
+          </defs>
+          <path id="guide-path" class="guide-path hidden" marker-end="url(#guide-arrow)"></path>
+          <circle id="guide-dot" class="guide-dot hidden" r="7"></circle>
+        </svg>
+        <div id="drag-ghost-layer" class="drag-ghost-layer"></div>
+
+        <!-- 濒死 1 血【镇纸护印】弹窗 -->
+        <div id="rescue-modal" class="modal-backdrop hidden">
+          <div class="modal-card rescue-card">
+            <div class="bronze-prop-art" aria-hidden="true"></div>
+            <div class="bronze-emblem">镇纸护印</div>
+            <h2 class="modal-title">主帅垂危 · 仅余 1 血！</h2>
+            <p class="modal-desc">
+              请下青铜镇纸：立即回血 <strong>50%</strong>、震飞并眩晕全场敌军 <strong>2 秒</strong>，并天降一枚 <strong>三阶神字</strong> 逆转乾坤！
+            </p>
+            <div class="modal-actions">
+              <button id="btn-confirm-rescue" class="ink-btn cinnabar-btn">
+                <span class="btn-main">观看激励视频 · 镇纸护印</span>
+                <span class="btn-sub">开发模式即时生效</span>
+              </button>
+              <button id="btn-decline-rescue" class="ink-btn ghost-btn">
+                <span class="btn-main">宁折不弯 · 放弃护印</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 胜负结算朱砂大印弹窗 -->
+        <div id="settlement-modal" class="modal-backdrop hidden">
+          <div class="modal-card settle-card">
+            <div id="settle-stamp" class="cinnabar-stamp">大捷</div>
+            <h2 id="settle-subtitle" class="modal-title">破阵成功 · 敌帅印碎</h2>
+            <div id="settle-stats" class="settle-stats"></div>
+            <div class="modal-actions">
+              <button id="btn-next-match" class="ink-btn cinnabar-btn">
+                <span class="btn-main" id="btn-next-label">进入下一关</span>
+              </button>
+              <button id="btn-replay-match" class="ink-btn ghost-btn">
+                <span class="btn-main">再战本关</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 可折叠开发调试抽屉（默认收起） -->
+        <aside id="debug-drawer" class="debug-drawer hidden">
+          <div class="debug-header">
+            <span>调试与残局工具</span>
+            <button id="btn-debug-close" class="icon-pill">×</button>
+          </div>
+          <div class="debug-section">
+            <label class="debug-label">关卡 / 导演模式</label>
+            <div class="debug-btn-row">
+              <button class="debug-chip" data-stage="tut">首局引导</button>
+              <button class="debug-chip" data-stage="1">第1关·新手</button>
+              <button class="debug-chip" data-stage="2">第2关·常规</button>
+              <button class="debug-chip" data-stage="3">第3关·近失</button>
+            </div>
+          </div>
+          <div class="debug-section">
+            <label class="debug-label">定向发字进砚台（含 30 字 + ★）</label>
+            <div class="debug-grant-row">
+              <select id="debug-word-select" class="debug-select"></select>
+              <button id="btn-debug-grant" class="debug-chip accent">发字</button>
+            </div>
+          </div>
+          <div class="debug-section">
+            <label class="debug-label">边界场景快捷触发</label>
+            <div class="debug-btn-row">
+              <button id="btn-debug-ink" class="debug-chip">+5 墨滴</button>
+              <button id="btn-debug-rescue" class="debug-chip danger">触发 1 血镇纸</button>
+              <button id="btn-debug-speed" class="debug-chip">速度: 1x</button>
+            </div>
+          </div>
+          <div class="debug-section">
+            <label class="debug-label">30 字合成谱速查（1+1）</label>
+            <div id="debug-recipe-list" class="debug-recipe-list"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
