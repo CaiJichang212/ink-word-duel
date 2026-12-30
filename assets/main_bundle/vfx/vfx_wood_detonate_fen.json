@@ -1,0 +1,14 @@
+{
+  "name": "wood_detonate_fen",
+  "sheet": "vfx_wood_detonate_fen_sheet.webp",
+  "cols": 4,
+  "rows": 3,
+  "frameCount": 12,
+  "frameWidth": 160,
+  "frameHeight": 160,
+  "fps": 15,
+  "loop": false,
+  "blendMode": "NORMAL",
+  "bundle": "main_bundle",
+  "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_wood_detonate_fen_sheet.png"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "fire_pillar_yan",
+  "sheet": "vfx_fire_pillar_yan_sheet.webp",
+  "cols": 4,
+  "rows": 3,
+  "frameCount": 12,
+  "frameWidth": 160,
+  "frameHeight": 240,
+  "fps": 15,
+  "loop": false,
+  "blendMode": "NORMAL",
+  "bundle": "main_bundle",
+  "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_fire_pillar_yan_sheet.png"
+}

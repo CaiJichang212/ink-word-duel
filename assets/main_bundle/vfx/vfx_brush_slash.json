@@ -1,0 +1,14 @@
+{
+  "name": "brush_slash",
+  "sheet": "vfx_brush_slash_sheet.webp",
+  "cols": 4,
+  "rows": 3,
+  "frameCount": 12,
+  "frameWidth": 160,
+  "frameHeight": 160,
+  "fps": 18,
+  "loop": false,
+  "blendMode": "NORMAL",
+  "bundle": "main_bundle",
+  "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_brush_slash_sheet.png"
+}

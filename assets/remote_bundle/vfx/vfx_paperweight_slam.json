@@ -1,0 +1,14 @@
+{
+  "name": "paperweight_slam",
+  "sheet": "vfx_paperweight_slam_sheet.webp",
+  "cols": 4,
+  "rows": 3,
+  "frameCount": 12,
+  "frameWidth": 160,
+  "frameHeight": 160,
+  "fps": 15,
+  "loop": false,
+  "blendMode": "NORMAL",
+  "bundle": "remote_bundle",
+  "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_paperweight_slam_sheet.png"
+}

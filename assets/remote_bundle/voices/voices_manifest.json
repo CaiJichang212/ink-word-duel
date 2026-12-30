@@ -1,0 +1,142 @@
+[
+  {
+    "file": "voice_zhong.mp3",
+    "wordId": "众",
+    "text": "铁甲成众！",
+    "durationSec": 1.8,
+    "sizeBytes": 11037,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_zuo.mp3",
+    "wordId": "坐",
+    "text": "泰山压顶！",
+    "durationSec": 1.8,
+    "sizeBytes": 11037,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_sen.mp3",
+    "wordId": "森",
+    "text": "万木成森！",
+    "durationSec": 1.8,
+    "sizeBytes": 11037,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_yao.mp3",
+    "wordId": "垚",
+    "text": "山岳不动！",
+    "durationSec": 1.8,
+    "sizeBytes": 11037,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_yanyan.mp3",
+    "wordId": "焱",
+    "text": "业火燎原！",
+    "durationSec": 1.8,
+    "sizeBytes": 11037,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_fen.mp3",
+    "wordId": "焚",
+    "text": "引木成焚！",
+    "durationSec": 1.752,
+    "sizeBytes": 10749,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_dan.mp3",
+    "wordId": "淡",
+    "text": "水火化淡！",
+    "durationSec": 1.8,
+    "sizeBytes": 11037,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_pin.mp3",
+    "wordId": "品",
+    "text": "三连重炮！",
+    "durationSec": 1.152,
+    "sizeBytes": 7149,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_jing.mp3",
+    "wordId": "晶",
+    "text": "三曜破盾！",
+    "durationSec": 1.416,
+    "sizeBytes": 8733,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_zhao.mp3",
+    "wordId": "昭",
+    "text": "天昭斩决！",
+    "durationSec": 1.512,
+    "sizeBytes": 9309,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_zhao_swamp.mp3",
+    "wordId": "沼",
+    "text": "玄冥毒沼！",
+    "durationSec": 1.776,
+    "sizeBytes": 10893,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_paperweight.mp3",
+    "wordId": "paperweight",
+    "text": "镇纸护印！",
+    "durationSec": 1.728,
+    "sizeBytes": 10605,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_victory.mp3",
+    "wordId": "victory",
+    "text": "大捷！",
+    "durationSec": 0.864,
+    "sizeBytes": 5421,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  },
+  {
+    "file": "voice_defeat.mp3",
+    "wordId": "defeat",
+    "text": "惜败！",
+    "durationSec": 0.864,
+    "sizeBytes": 5421,
+    "sampleRate": 24000,
+    "channels": 1,
+    "voiceModel": "gemini-native-tts:Charon(zh-CN)"
+  }
+]

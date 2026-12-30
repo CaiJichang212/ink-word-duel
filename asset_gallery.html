@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>《一字千军》资产质检与验收画廊</title>
+<style>
+  :root {
+    --paper: #F5F1E6;
+    --paper-card: #FAF7EF;
+    --ink: #1E1C1A;
+    --ink-muted: #5C554D;
+    --cinnabar: #C42B1C;
+    --gold: #C98B20;
+    --pine: #2E865F;
+    --border: rgba(58, 52, 46, 0.16);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Songti SC", "Noto Serif SC", sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    line-height: 1.5;
+  }
+  header {
+    background: linear-gradient(135deg, #211E1B 0%, #342B26 60%, #4E221B 100%);
+    color: #F5F1E6;
+    padding: 28px 32px 24px;
+    border-bottom: 3px solid var(--cinnabar);
+  }
+  .header-inner { max-width: 1360px; margin: 0 auto; }
+  .title-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: 3px; font-weight: 700; }
+  .badge-pass {
+    background: var(--pine);
+    color: #fff;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .subtitle { margin: 6px 0 18px; color: rgba(245,241,230,0.78); font-size: 14px; }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+  }
+  .stat-card {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px;
+    padding: 12px 16px;
+  }
+  .stat-label { font-size: 12px; color: rgba(245,241,230,0.72); }
+  .stat-val { font-size: 22px; font-weight: 700; margin-top: 2px; color: #FFE8B6; }
+  .stat-sub { font-size: 12px; color: rgba(245,241,230,0.68); margin-top: 2px; }
+
+  main { max-width: 1360px; margin: 0 auto; padding: 24px 32px 64px; }
+
+  .nav-tabs {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px;
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(245, 241, 230, 0.94);
+    backdrop-filter: blur(8px);
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: var(--paper-card);
+    color: var(--ink);
+    padding: 8px 18px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    transition: all .15s;
+  }
+  .tab-btn.active {
+    background: var(--cinnabar);
+    color: #fff;
+    border-color: var(--cinnabar);
+  }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-bottom: 18px;
+    padding: 10px 14px;
+    background: var(--paper-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .pill-btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    padding: 5px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .pill-btn.active { background: #26221F; color: #F5F1E6; border-color: #26221F; }
+
+  .grid-bg { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .grid-ui { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .grid-vfx { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; }
+
+  .card {
+    background: var(--paper-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 2px 8px rgba(30,24,18,0.05);
+  }
+  .card-head {
+    padding: 12px 14px 8px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .card-title { font-weight: 700; font-size: 15px; }
+  .tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(196,43,28,0.12); color: var(--cinnabar); font-weight: 600; white-space: nowrap;
+  }
+  .tag.remote { background: rgba(46,134,95,0.12); color: var(--pine); }
+
+  .preview-box {
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 210px;
+    padding: 12px;
+    overflow: hidden;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .preview-box.tall { min-height: 300px; }
+  .bg-checker {
+    background-color: #dcdcdc;
+    background-image:
+      linear-gradient(45deg, #b8b8b8 25%, transparent 25%),
+      linear-gradient(-45deg, #b8b8b8 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #b8b8b8 75%),
+      linear-gradient(-45deg, transparent 75%, #b8b8b8 75%);
+    background-size: 18px 18px;
+    background-position: 0 0, 0 9px, 9px -9px, -9px 0px;
+  }
+  .bg-paper { background: #F5F1E6; }
+  .bg-dark { background: #1D1C1A; }
+  .preview-box img {
+    max-width: 100%; max-height: 260px; object-fit: contain; cursor: zoom-in;
+  }
+  .preview-box.tall img { max-height: 340px; }
+  .card-meta {
+    padding: 10px 14px 12px;
+    font-size: 12px; color: var(--ink-muted);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; word-break: break-all; }
+
+  /* Tile overlay live demo */
+  .tile-demo-bar {
+    display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: center;
+    padding: 20px; margin-bottom: 20px;
+    background: #F5F1E6 url('assets/main_bundle/textures/bg/bg_xuan_paper_tile.webp') repeat;
+    border: 1px solid var(--border); border-radius: 12px;
+  }
+  .tile-demo-item {
+    position: relative; width: 124px; height: 124px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tile-demo-item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .tile-demo-char {
+    position: relative; z-index: 2;
+    font-family: "STKaiti", "Kaiti SC", "Songti SC", serif;
+    font-size: 58px; font-weight: 900; color: #1C1C1C;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.5);
+  }
+  .tile-demo-char.tier3 { color: #B82216; }
+  .tile-demo-caption {
+    position: absolute; bottom: -22px; font-size: 12px; color: var(--ink-muted); white-space: nowrap;
+  }
+
+  /* VFX dual comparison */
+  .vfx-stage {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    padding: 10px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  }
+  .vfx-pane {
+    border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    border: 1px solid var(--border);
+  }
+  .vfx-pane-label { font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+  .vfx-canvas { width: 160px; height: 160px; object-fit: contain; }
+  .vfx-canvas.tall { width: 130px; height: 195px; }
+  .vfx-preview-img { width: 160px; height: 160px; object-fit: contain; cursor: zoom-in; }
+  .vfx-preview-img.tall { width: 130px; height: 195px; }
+  .vfx-controls {
+    padding: 8px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    font-size: 12px; border-bottom: 1px solid var(--border);
+  }
+
+  /* Voices table */
+  .voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+  .voice-card {
+    background: var(--paper-card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .voice-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .voice-word {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px;
+    background: var(--cinnabar); color: #fff; font-weight: 700; font-size: 16px;
+  }
+  .voice-line { font-size: 17px; font-weight: 700; letter-spacing: 1px; }
+  .voice-card audio { width: 100%; height: 36px; }
+
+  /* Lightbox */
+  #lightbox {
+    position: fixed; inset: 0; background: rgba(15,14,13,0.88);
+    display: none; align-items: center; justify-content: center; flex-direction: column;
+    z-index: 100; padding: 24px;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; border-radius: 8px; box-shadow: 0 8px 36px rgba(0,0,0,0.5); }
+  #lightbox-cap { color: #F5F1E6; margin-top: 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="title-row">
+      <h1>《一字千军》核心资产验收画廊</h1>
+      <span class="badge-pass">HOST QA PASS · 67/67 文件零错误</span>
+    </div>
+    <p class="subtitle">写意水墨武侠 × 烟岚重彩 · 场景与包装 6 张 · 透明底 UI/道具 14 张 · 双形态水墨特效 8 套 · 国风男声吟诵配音 14 句</p>
+    <div class="stats-grid" id="stats-grid"></div>
+  </div>
+</header>
+
+<main>
+  <div class="nav-tabs">
+    <button class="tab-btn active" data-tab="sec-bg">1. 场景背景与渠道包装 (6)</button>
+    <button class="tab-btn" data-tab="sec-ui">2. 透明底 UI 与道具 (14)</button>
+    <button class="tab-btn" data-tab="sec-vfx">3. 双形态水墨特效动图 (8)</button>
+    <button class="tab-btn" data-tab="sec-voices">4. 国风吟诵配音试听 (14)</button>
+  </div>
+
+  <!-- Section 1: BG & Marketing -->
+  <section id="sec-bg" class="section active">
+    <div class="toolbar">
+      <span><strong>提示：</strong>点击任意图片可放大灯箱查看原图细节。下方「熟宣纸无缝平铺测试」可直观验证 2×2 平铺无接缝效果。</span>
+      <button class="pill-btn" id="toggle-tile-test">切换 2×2 无缝平铺预览</button>
+    </div>
+    <div id="tile-seamless-box" style="display:none; margin-bottom:18px; height:240px; border-radius:12px; border:1px solid var(--border); background: url('assets/main_bundle/textures/bg/bg_xuan_paper_tile.webp') repeat; background-size: 256px 256px; position:relative;">
+      <span style="position:absolute; right:12px; bottom:10px; background:rgba(30,28,26,0.75); color:#fff; padding:4px 10px; border-radius:6px; font-size:12px;">256×256 重复平铺实时检验（无接缝）</span>
+    </div>
+    <div class="grid-bg" id="grid-bg"></div>
+  </section>
+
+  <!-- Section 2: UI & Props -->
+  <section id="sec-ui" class="section">
+    <div class="toolbar">
+      <span><strong>透明通道底色切换：</strong></span>
+      <button class="pill-btn active" data-uibg="bg-checker">棋盘格（查透明边缘）</button>
+      <button class="pill-btn" data-uibg="bg-paper">宣纸底（#F5F1E6）</button>
+      <button class="pill-btn" data-uibg="bg-dark">深墨底（#1D1C1A）</button>
+    </div>
+    <div class="tile-demo-bar" title="实机书法大字叠加在牌底框上的组合效果预览">
+      <div class="tile-demo-item">
+        <img src="assets/main_bundle/textures/ui/tile_frame_t1.webp" alt="t1" />
+        <span class="tile-demo-char">火</span>
+        <span class="tile-demo-caption">一阶叠字预览</span>
+      </div>
+      <div class="tile-demo-item">
+        <img src="assets/main_bundle/textures/ui/tile_frame_t2.webp" alt="t2" />
+        <span class="tile-demo-char">炎</span>
+        <span class="tile-demo-caption">二阶叠字预览</span>
+      </div>
+      <div class="tile-demo-item">
+        <img src="assets/main_bundle/textures/ui/tile_frame_t3.webp" alt="t3" />
+        <span class="tile-demo-char tier3">焚</span>
+        <span class="tile-demo-caption">三阶叠字预览</span>
+      </div>
+      <div class="tile-demo-item">
+        <img src="assets/main_bundle/textures/ui/tile_frame_t2.webp" alt="t2" />
+        <img src="assets/main_bundle/textures/ui/tile_frame_highlight.webp" alt="hl" style="z-index:3;" />
+        <span class="tile-demo-char">林</span>
+        <span class="tile-demo-caption">拾起高亮叠框</span>
+      </div>
+    </div>
+    <div class="grid-ui" id="grid-ui"></div>
+  </section>
+
+  <!-- Section 3: VFX -->
+  <section id="sec-vfx" class="section">
+    <div class="toolbar">
+      <span><strong>序列帧画布底色：</strong></span>
+      <button class="pill-btn active" data-vfxbg="bg-paper">宣纸底（实机观感）</button>
+      <button class="pill-btn" data-vfxbg="bg-checker">棋盘格（查透明）</button>
+      <button class="pill-btn" data-vfxbg="bg-dark">深墨底（查溢色）</button>
+      <span style="margin-left:auto;">左侧为引擎 <strong>WebP 序列帧 Canvas 实时逐帧切片播放</strong>，右侧为 <strong>Animated WebP / GIF 预览动图</strong>。</span>
+    </div>
+    <div class="grid-vfx" id="grid-vfx"></div>
+  </section>
+
+  <!-- Section 4: Voices -->
+  <section id="sec-voices" class="section">
+    <div class="toolbar">
+      <button class="pill-btn" id="btn-play-all">一键连播全部 14 句</button>
+      <button class="pill-btn" id="btn-stop-all">停止播放</button>
+      <span id="voice-status" style="color: var(--ink-muted);">所有音频均已归一化至 -16 LUFS（单声道 24kHz 48kbps MP3，总计 131.3 KB）</span>
+    </div>
+    <div class="voice-grid" id="voice-grid"></div>
+  </section>
+</main>
+
+<div id="lightbox">
+  <img id="lightbox-img" src="" alt="" />
+  <div id="lightbox-cap"></div>
+</div>
+
+<script>
+const DATA = {"report": {"bg": [{"name": "bg_xuan_paper_tile.webp", "raw_rel": "raw_assets/bg/bg_xuan_paper_tile.png", "prod_rel": "assets/main_bundle/textures/bg/bg_xuan_paper_tile.webp", "raw_dim": "1024x1024", "prod_dim": "512x512", "raw_bytes": 1119112, "prod_bytes": 3456}, {"name": "bg_battle_scroll.webp", "raw_rel": "raw_assets/bg/bg_battle_scroll.png", "prod_rel": "assets/main_bundle/textures/bg/bg_battle_scroll.webp", "raw_dim": "900x1600", "prod_dim": "720x1280", "raw_bytes": 1954378, "prod_bytes": 52976}, {"name": "bg_home_camp.webp", "raw_rel": "raw_assets/bg/bg_home_camp.png", "prod_rel": "assets/main_bundle/textures/bg/bg_home_camp.webp", "raw_dim": "900x1600", "prod_dim": "720x1280", "raw_bytes": 2250860, "prod_bytes": 99116}], "marketing": [{"name": "share_arena_card.webp", "raw_rel": "raw_assets/marketing/share_arena_card.png", "prod_rel": "assets/remote_bundle/marketing/share_arena_card.webp", "raw_dim": "1000x800", "prod_dim": "1000x800", "raw_bytes": 1619743, "prod_bytes": 191650}, {"name": "game_icon_512.png", "raw_rel": "raw_assets/marketing/game_icon_512.png", "prod_rel": "assets/remote_bundle/marketing/game_icon_512.png", "raw_dim": "1024x1024", "prod_dim": "512x512", "raw_bytes": 1875996, "prod_bytes": 506573}, {"name": "splash_cover.webp", "raw_rel": "raw_assets/marketing/splash_cover.png", "prod_rel": "assets/remote_bundle/marketing/splash_cover.webp", "raw_dim": "765x1360", "prod_dim": "720x1280", "raw_bytes": 1984151, "prod_bytes": 177766}], "ui": [{"name": "tile_frame_t1.webp", "raw_rel": "raw_assets/ui/tile_frame_t1.png", "prod_rel": "assets/main_bundle/textures/ui/tile_frame_t1.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 286772, "prod_bytes": 4778}, {"name": "tile_frame_t2.webp", "raw_rel": "raw_assets/ui/tile_frame_t2.png", "prod_rel": "assets/main_bundle/textures/ui/tile_frame_t2.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 350286, "prod_bytes": 9168}, {"name": "tile_frame_t3.webp", "raw_rel": "raw_assets/ui/tile_frame_t3.png", "prod_rel": "assets/main_bundle/textures/ui/tile_frame_t3.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 321644, "prod_bytes": 10994}, {"name": "tile_frame_highlight.webp", "raw_rel": "raw_assets/ui/tile_frame_highlight.png", "prod_rel": "assets/main_bundle/textures/ui/tile_frame_highlight.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 166870, "prod_bytes": 19584}, {"name": "ui_inkstone_bench.webp", "raw_rel": "raw_assets/ui/ui_inkstone_bench.png", "prod_rel": "assets/main_bundle/textures/ui/ui_inkstone_bench.webp", "raw_dim": "1024x256", "prod_dim": "720x180", "channels": "srgba", "raw_bytes": 252103, "prod_bytes": 9464}, {"name": "ui_ink_pool_btn.webp", "raw_rel": "raw_assets/ui/ui_ink_pool_btn.png", "prod_rel": "assets/main_bundle/textures/ui/ui_ink_pool_btn.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 361080, "prod_bytes": 12744}, {"name": "ui_omni_ink_drop.webp", "raw_rel": "raw_assets/ui/ui_omni_ink_drop.png", "prod_rel": "assets/main_bundle/textures/ui/ui_omni_ink_drop.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 221808, "prod_bytes": 16452}, {"name": "ui_commander_seal_ally.webp", "raw_rel": "raw_assets/ui/ui_commander_seal_ally.png", "prod_rel": "assets/main_bundle/textures/ui/ui_commander_seal_ally.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 306624, "prod_bytes": 14832}, {"name": "ui_commander_seal_enemy.webp", "raw_rel": "raw_assets/ui/ui_commander_seal_enemy.png", "prod_rel": "assets/main_bundle/textures/ui/ui_commander_seal_enemy.webp", "raw_dim": "512x512", "prod_dim": "256x256", "channels": "srgba", "raw_bytes": 315153, "prod_bytes": 14756}, {"name": "prop_bronze_paperweight.webp", "raw_rel": "raw_assets/ui/prop_bronze_paperweight.png", "prod_rel": "assets/main_bundle/textures/ui/prop_bronze_paperweight.webp", "raw_dim": "1024x384", "prod_dim": "640x240", "channels": "srgba", "raw_bytes": 417075, "prod_bytes": 23344}, {"name": "stamp_victory.webp", "raw_rel": "raw_assets/ui/stamp_victory.png", "prod_rel": "assets/main_bundle/textures/ui/stamp_victory.webp", "raw_dim": "512x512", "prod_dim": "320x320", "channels": "srgba", "raw_bytes": 268416, "prod_bytes": 38684}, {"name": "stamp_defeat.webp", "raw_rel": "raw_assets/ui/stamp_defeat.png", "prod_rel": "assets/main_bundle/textures/ui/stamp_defeat.webp", "raw_dim": "512x512", "prod_dim": "320x320", "channels": "srgba", "raw_bytes": 203720, "prod_bytes": 29938}, {"name": "ui_home_btn_campaign.webp", "raw_rel": "raw_assets/ui/ui_home_btn_campaign.png", "prod_rel": "assets/main_bundle/textures/ui/ui_home_btn_campaign.webp", "raw_dim": "768x256", "prod_dim": "540x180", "channels": "srgba", "raw_bytes": 192950, "prod_bytes": 8618}, {"name": "ui_home_btn_arena.webp", "raw_rel": "raw_assets/ui/ui_home_btn_arena.png", "prod_rel": "assets/main_bundle/textures/ui/ui_home_btn_arena.webp", "raw_dim": "768x256", "prod_dim": "540x180", "channels": "srgba", "raw_bytes": 257962, "prod_bytes": 14970}], "vfx": [{"name": "merge_cinnabar", "bundle": "main_bundle", "sheet_dim": "640x480", "frame_spec": "160x160 (4x3=12f @ 15fps)", "raw_sheet_bytes": 897181, "prod_sheet_bytes": 117530, "preview_webp_bytes": 96482, "preview_gif_bytes": 325958, "preview_frames": 12, "prod_sheet_rel": "assets/main_bundle/vfx/vfx_merge_cinnabar_sheet.webp", "prod_json_rel": "assets/main_bundle/vfx/vfx_merge_cinnabar.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_merge_cinnabar_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_merge_cinnabar_preview.gif", "meta": {"name": "merge_cinnabar", "sheet": "vfx_merge_cinnabar_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 160, "fps": 15, "loop": false, "blendMode": "NORMAL", "bundle": "main_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_merge_cinnabar_sheet.png"}}, {"name": "brush_slash", "bundle": "main_bundle", "sheet_dim": "640x480", "frame_spec": "160x160 (4x3=12f @ 18fps)", "raw_sheet_bytes": 290956, "prod_sheet_bytes": 44396, "preview_webp_bytes": 48002, "preview_gif_bytes": 107533, "preview_frames": 12, "prod_sheet_rel": "assets/main_bundle/vfx/vfx_brush_slash_sheet.webp", "prod_json_rel": "assets/main_bundle/vfx/vfx_brush_slash.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_brush_slash_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_brush_slash_preview.gif", "meta": {"name": "brush_slash", "sheet": "vfx_brush_slash_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 160, "fps": 18, "loop": false, "blendMode": "NORMAL", "bundle": "main_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_brush_slash_sheet.png"}}, {"name": "fire_pillar_yan", "bundle": "main_bundle", "sheet_dim": "640x720", "frame_spec": "160x240 (4x3=12f @ 15fps)", "raw_sheet_bytes": 1375313, "prod_sheet_bytes": 174996, "preview_webp_bytes": 203516, "preview_gif_bytes": 458422, "preview_frames": 12, "prod_sheet_rel": "assets/main_bundle/vfx/vfx_fire_pillar_yan_sheet.webp", "prod_json_rel": "assets/main_bundle/vfx/vfx_fire_pillar_yan.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_fire_pillar_yan_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_fire_pillar_yan_preview.gif", "meta": {"name": "fire_pillar_yan", "sheet": "vfx_fire_pillar_yan_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 240, "fps": 15, "loop": false, "blendMode": "NORMAL", "bundle": "main_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_fire_pillar_yan_sheet.png"}}, {"name": "wood_detonate_fen", "bundle": "main_bundle", "sheet_dim": "640x480", "frame_spec": "160x160 (4x3=12f @ 15fps)", "raw_sheet_bytes": 1001349, "prod_sheet_bytes": 123090, "preview_webp_bytes": 123314, "preview_gif_bytes": 384471, "preview_frames": 12, "prod_sheet_rel": "assets/main_bundle/vfx/vfx_wood_detonate_fen_sheet.webp", "prod_json_rel": "assets/main_bundle/vfx/vfx_wood_detonate_fen.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_wood_detonate_fen_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_wood_detonate_fen_preview.gif", "meta": {"name": "wood_detonate_fen", "sheet": "vfx_wood_detonate_fen_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 160, "fps": 15, "loop": false, "blendMode": "NORMAL", "bundle": "main_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_wood_detonate_fen_sheet.png"}}, {"name": "meteor_yanyan", "bundle": "remote_bundle", "sheet_dim": "640x480", "frame_spec": "160x160 (4x3=12f @ 15fps)", "raw_sheet_bytes": 669397, "prod_sheet_bytes": 83408, "preview_webp_bytes": 83592, "preview_gif_bytes": 244522, "preview_frames": 12, "prod_sheet_rel": "assets/remote_bundle/vfx/vfx_meteor_yanyan_sheet.webp", "prod_json_rel": "assets/remote_bundle/vfx/vfx_meteor_yanyan.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_meteor_yanyan_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_meteor_yanyan_preview.gif", "meta": {"name": "meteor_yanyan", "sheet": "vfx_meteor_yanyan_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 160, "fps": 15, "loop": false, "blendMode": "NORMAL", "bundle": "remote_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_meteor_yanyan_sheet.png"}}, {"name": "prism_laser_jing", "bundle": "remote_bundle", "sheet_dim": "640x720", "frame_spec": "160x240 (4x3=12f @ 16fps)", "raw_sheet_bytes": 1299975, "prod_sheet_bytes": 178582, "preview_webp_bytes": 184346, "preview_gif_bytes": 421541, "preview_frames": 12, "prod_sheet_rel": "assets/remote_bundle/vfx/vfx_prism_laser_jing_sheet.webp", "prod_json_rel": "assets/remote_bundle/vfx/vfx_prism_laser_jing.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_prism_laser_jing_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_prism_laser_jing_preview.gif", "meta": {"name": "prism_laser_jing", "sheet": "vfx_prism_laser_jing_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 240, "fps": 16, "loop": false, "blendMode": "NORMAL", "bundle": "remote_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_prism_laser_jing_sheet.png"}}, {"name": "paperweight_slam", "bundle": "remote_bundle", "sheet_dim": "640x480", "frame_spec": "160x160 (4x3=12f @ 15fps)", "raw_sheet_bytes": 1284028, "prod_sheet_bytes": 145784, "preview_webp_bytes": 145368, "preview_gif_bytes": 485563, "preview_frames": 12, "prod_sheet_rel": "assets/remote_bundle/vfx/vfx_paperweight_slam_sheet.webp", "prod_json_rel": "assets/remote_bundle/vfx/vfx_paperweight_slam.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_paperweight_slam_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_paperweight_slam_preview.gif", "meta": {"name": "paperweight_slam", "sheet": "vfx_paperweight_slam_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 160, "fps": 15, "loop": false, "blendMode": "NORMAL", "bundle": "remote_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_paperweight_slam_sheet.png"}}, {"name": "heal_cleanse_mu", "bundle": "remote_bundle", "sheet_dim": "640x480", "frame_spec": "160x160 (4x3=12f @ 12fps)", "raw_sheet_bytes": 902344, "prod_sheet_bytes": 114588, "preview_webp_bytes": 90426, "preview_gif_bytes": 324363, "preview_frames": 12, "prod_sheet_rel": "assets/remote_bundle/vfx/vfx_heal_cleanse_mu_sheet.webp", "prod_json_rel": "assets/remote_bundle/vfx/vfx_heal_cleanse_mu.json", "preview_webp_rel": "raw_assets/vfx_preview/vfx_heal_cleanse_mu_preview.webp", "preview_gif_rel": "raw_assets/vfx_preview/vfx_heal_cleanse_mu_preview.gif", "meta": {"name": "heal_cleanse_mu", "sheet": "vfx_heal_cleanse_mu_sheet.webp", "cols": 4, "rows": 3, "frameCount": 12, "frameWidth": 160, "frameHeight": 160, "fps": 12, "loop": false, "blendMode": "NORMAL", "bundle": "remote_bundle", "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_heal_cleanse_mu_sheet.png"}}], "voices": [{"file": "voice_zhong.mp3", "wordId": "众", "text": "铁甲成众！", "prod_rel": "assets/remote_bundle/voices/voice_zhong.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.733, "bytes": 11037, "mean_db": -17.7, "max_db": -1.6}, {"file": "voice_zuo.mp3", "wordId": "坐", "text": "泰山压顶！", "prod_rel": "assets/remote_bundle/voices/voice_zuo.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.73, "bytes": 11037, "mean_db": -17.5, "max_db": -1.7}, {"file": "voice_sen.mp3", "wordId": "森", "text": "万木成森！", "prod_rel": "assets/remote_bundle/voices/voice_sen.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.73, "bytes": 11037, "mean_db": -17.0, "max_db": -1.6}, {"file": "voice_yao.mp3", "wordId": "垚", "text": "山岳不动！", "prod_rel": "assets/remote_bundle/voices/voice_yao.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.734, "bytes": 11037, "mean_db": -16.2, "max_db": -2.1}, {"file": "voice_yanyan.mp3", "wordId": "焱", "text": "业火燎原！", "prod_rel": "assets/remote_bundle/voices/voice_yanyan.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.73, "bytes": 11037, "mean_db": -15.8, "max_db": -2.9}, {"file": "voice_fen.mp3", "wordId": "焚", "text": "引木成焚！", "prod_rel": "assets/remote_bundle/voices/voice_fen.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.689, "bytes": 10749, "mean_db": -15.9, "max_db": -2.1}, {"file": "voice_dan.mp3", "wordId": "淡", "text": "水火化淡！", "prod_rel": "assets/remote_bundle/voices/voice_dan.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.734, "bytes": 11037, "mean_db": -16.0, "max_db": -1.9}, {"file": "voice_pin.mp3", "wordId": "品", "text": "三连重炮！", "prod_rel": "assets/remote_bundle/voices/voice_pin.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.087, "bytes": 7149, "mean_db": -16.8, "max_db": -1.6}, {"file": "voice_jing.mp3", "wordId": "晶", "text": "三曜破盾！", "prod_rel": "assets/remote_bundle/voices/voice_jing.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.353, "bytes": 8733, "mean_db": -16.6, "max_db": -1.9}, {"file": "voice_zhao.mp3", "wordId": "昭", "text": "天昭斩决！", "prod_rel": "assets/remote_bundle/voices/voice_zhao.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.444, "bytes": 9309, "mean_db": -16.3, "max_db": -1.7}, {"file": "voice_zhao_swamp.mp3", "wordId": "沼", "text": "玄冥毒沼！", "prod_rel": "assets/remote_bundle/voices/voice_zhao_swamp.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.722, "bytes": 10893, "mean_db": -16.6, "max_db": -1.6}, {"file": "voice_paperweight.mp3", "wordId": "paperweight", "text": "镇纸护印！", "prod_rel": "assets/remote_bundle/voices/voice_paperweight.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 1.659, "bytes": 10605, "mean_db": -15.9, "max_db": -2.1}, {"file": "voice_victory.mp3", "wordId": "victory", "text": "大捷！", "prod_rel": "assets/remote_bundle/voices/voice_victory.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 0.802, "bytes": 5421, "mean_db": -16.9, "max_db": -2.7}, {"file": "voice_defeat.mp3", "wordId": "defeat", "text": "惜败！", "prod_rel": "assets/remote_bundle/voices/voice_defeat.mp3", "codec": "mp3", "sample_rate": 24000, "channels": 1, "duration_sec": 0.813, "bytes": 5421, "mean_db": -18.1, "max_db": -2.1}], "totals": {"main_bundle_bg_kb": 151.9, "main_bundle_ui_kb": 223.0, "main_bundle_vfx_kb": 449.2, "main_bundle_visual_total_kb": 824.1, "remote_bundle_vfx_kb": 510.1, "remote_bundle_voices_kb": 131.3, "remote_bundle_marketing_kb": 855.5}, "qa_passed": true, "errors": []}, "vfxLabels": {"merge_cinnabar": ["合字朱砂墨晕爆发", "1+1 合字高频核心", "main_bundle"], "brush_slash": ["毛笔破风刀光弧影", "普攻打击感", "main_bundle"], "fire_pillar_yan": ["【炎】十字烈焰火柱", "首局 0~4s 第一爆点", "main_bundle"], "wood_detonate_fen": ["【焚】引木成焚爆破", "首局 11~15s 清屏高潮", "main_bundle"], "meteor_yanyan": ["【焱】业火燎原陨火", "三阶全屏清场", "remote_bundle"], "prism_laser_jing": ["【晶】三曜棱镜光束", "三阶破盾贯穿激光", "remote_bundle"], "paperweight_slam": ["【镇纸护印】冲击波", "濒死复活砸屏核心", "remote_bundle"], "heal_cleanse_mu": ["【沐/全】甘霖与护盾", "群疗净体与金钟罩", "remote_bundle"]}, "uiLabels": {"tile_frame_t1.webp": ["一阶母字根牌底框", "256×256 · 淡墨宣纸"], "tile_frame_t2.webp": ["二阶进阶字牌底框", "256×256 · 松烟靛青双纹"], "tile_frame_t3.webp": ["三阶神字牌底框", "256×256 · 朱砂鎏金云雷"], "tile_frame_highlight.webp": ["拾起可合成高亮框", "256×256 · 中央全透明镂空"], "ui_inkstone_bench.webp": ["底部端砚手牌槽", "720×180 · 承托 5~7 字块"], "ui_ink_pool_btn.webp": ["抽字墨池按钮", "256×256 · 青玉墨池"], "ui_omni_ink_drop.webp": ["神来之笔·万能墨滴", "256×256 · 激励视频道具"], "ui_commander_seal_ally.webp": ["我方青玉将印", "256×256 · 我方主帅"], "ui_commander_seal_enemy.webp": ["敌方赤墨玄铁将印", "256×256 · 敌方主帅"], "prop_bronze_paperweight.webp": ["青铜龙纹镇纸", "640×240 · 濒死救赎砸屏"], "stamp_victory.webp": ["朱砂「大捷」大印", "320×320 · 胜利结算"], "stamp_defeat.webp": ["残墨「惜敗」印章", "320×320 · 惜败结算"], "ui_home_btn_campaign.webp": ["首页【破阵闯关】牌匾", "540×180 · 一级入口 1"], "ui_home_btn_arena.webp": ["首页【设擂斗字】牌匾", "540×180 · 一级入口 2"]}, "bgLabels": {"bg_xuan_paper_tile.webp": ["熟宣纸无缝平铺底纹", "主包 · 512×512 无缝平铺"], "bg_battle_scroll.webp": ["战局水墨卷轴背景", "主包 · 720×1280 中央留白"], "bg_home_camp.webp": ["首页水墨大营主视觉", "主包 · 720×1280 重彩山水"], "share_arena_card.webp": ["微信【设擂斗字】分享卡底图", "渠道 · 1000×800 (5:4)"], "game_icon_512.png": ["小程序游戏图标「墨」", "渠道 · 512×512 无损 PNG"], "splash_cover.webp": ["启动页 / 抖音引流封面", "渠道 · 720×1280 (9:16)"]}};
+const report = DATA.report;
+const totals = report.totals;
+
+// 1. Render top budget stats
+const statsEl = document.getElementById('stats-grid');
+const statItems = [
+  ['首包视觉合计 (main_bundle)', `${totals.main_bundle_visual_total_kb} KB`, `背景 ${totals.main_bundle_bg_kb}KB + UI ${totals.main_bundle_ui_kb}KB + 4核心特效 ${totals.main_bundle_vfx_kb}KB`],
+  ['预估小游戏总首包', '≈ 2.8 MB / 4.0 MB', '含裁剪引擎 ~1.5MB + 代码/字体 ~0.5MB，余量充裕'],
+  ['远程分包特效 (remote_bundle)', `${totals.remote_bundle_vfx_kb} KB`, '4 套中后期高阶/复活特效（首局后台静默预载）'],
+  ['远程分包配音 (14 句 MP3)', `${totals.remote_bundle_voices_kb} KB`, '11 个三阶神字 + 镇纸护印/大捷/惜败（0.86~1.80s）'],
+  ['渠道包装图 (图标/分享/封面)', `${totals.remote_bundle_marketing_kb} KB`, '含 512×512 PNG 图标、5:4 微信分享卡、9:16 封面']
+];
+statsEl.innerHTML = statItems.map(([l, v, s]) => `
+  <div class="stat-card">
+    <div class="stat-label">${l}</div>
+    <div class="stat-val">${v}</div>
+    <div class="stat-sub">${s}</div>
+  </div>
+`).join('');
+
+// Lightbox helper
+const lightbox = document.getElementById('lightbox');
+const lbImg = document.getElementById('lightbox-img');
+const lbCap = document.getElementById('lightbox-cap');
+function openLightbox(src, caption) {
+  lbImg.src = src;
+  lbCap.textContent = caption;
+  lightbox.classList.add('open');
+}
+lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+// Toggle seamless tile test
+document.getElementById('toggle-tile-test').addEventListener('click', () => {
+  const box = document.getElementById('tile-seamless-box');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+});
+
+// 2. Render BG & Marketing
+const bgGrid = document.getElementById('grid-bg');
+const allBgMkt = [
+  ...report.bg.map(x => ({...x, scope: 'main_bundle'})),
+  ...report.marketing.map(x => ({...x, scope: 'remote_bundle'}))
+];
+allBgMkt.forEach(item => {
+  const [title, desc] = DATA.bgLabels[item.name] || [item.name, ''];
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="card-head">
+      <span class="card-title">${title}</span>
+      <span class="tag ${item.scope === 'remote_bundle' ? 'remote' : ''}">${item.scope === 'main_bundle' ? '首包 main' : '渠道/远程'}</span>
+    </div>
+    <div class="preview-box tall bg-paper">
+      <img src="${item.prod_rel}" alt="${title}" />
+    </div>
+    <div class="card-meta">
+      <div>${desc}</div>
+      <div>生产版：<strong>${item.prod_dim}</strong> · <strong>${(item.prod_bytes/1024).toFixed(1)} KB</strong>（原图 ${item.raw_dim}, ${(item.raw_bytes/1024).toFixed(0)} KB）</div>
+      <div class="mono">${item.prod_rel}</div>
+    </div>
+  `;
+  card.querySelector('img').addEventListener('click', () => openLightbox(item.raw_rel, `${title} — 高清原图 (${item.raw_dim})`));
+  bgGrid.appendChild(card);
+});
+
+// 3. Render 14 UI & Props
+const uiGrid = document.getElementById('grid-ui');
+report.ui.forEach(item => {
+  const [title, desc] = DATA.uiLabels[item.name] || [item.name, ''];
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="card-head">
+      <span class="card-title">${title}</span>
+      <span class="tag">RGBA 透明</span>
+    </div>
+    <div class="preview-box ui-preview-box bg-checker">
+      <img src="${item.prod_rel}" alt="${title}" />
+    </div>
+    <div class="card-meta">
+      <div>${desc}</div>
+      <div>生产版：<strong>${item.prod_dim}</strong> · <strong>${(item.prod_bytes/1024).toFixed(1)} KB</strong>（原图 ${item.raw_dim}）</div>
+      <div class="mono">${item.prod_rel}</div>
+    </div>
+  `;
+  card.querySelector('img').addEventListener('click', () => openLightbox(item.raw_rel, `${title} — 原始透明 PNG (${item.raw_dim})`));
+  uiGrid.appendChild(card);
+});
+
+document.querySelectorAll('[data-uibg]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-uibg]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const cls = btn.dataset.uibg;
+    document.querySelectorAll('.ui-preview-box').forEach(box => {
+      box.classList.remove('bg-checker', 'bg-paper', 'bg-dark');
+      box.classList.add(cls);
+    });
+  });
+});
+
+// 4. Render 8 VFX with live Canvas sprite-sheet playback + preview WebP/GIF
+const vfxGrid = document.getElementById('grid-vfx');
+const vfxPlayers = [];
+
+report.vfx.forEach(item => {
+  const [title, desc, bundle] = DATA.vfxLabels[item.name] || [item.name, '', item.bundle];
+  const meta = item.meta;
+  const isTall = meta.frameHeight > meta.frameWidth;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="card-head">
+      <span class="card-title">${title}</span>
+      <span class="tag ${bundle === 'remote_bundle' ? 'remote' : ''}">${bundle === 'main_bundle' ? '首包核心' : '远程分包'}</span>
+    </div>
+    <div class="vfx-stage">
+      <div class="vfx-pane vfx-canvas-pane bg-paper">
+        <span class="vfx-pane-label">生产 WebP 序列帧切片 (<span class="frame-idx">1</span>/${meta.frameCount})</span>
+        <canvas class="vfx-canvas ${isTall ? 'tall' : ''}" width="${meta.frameWidth}" height="${meta.frameHeight}"></canvas>
+      </div>
+      <div class="vfx-pane bg-paper">
+        <span class="vfx-pane-label">预览动图 (<span class="prev-fmt">WebP</span> · ${item.preview_frames}f)</span>
+        <img class="vfx-preview-img ${isTall ? 'tall' : ''}" src="${item.preview_webp_rel}" alt="${title}" />
+      </div>
+    </div>
+    <div class="vfx-controls">
+      <button class="pill-btn btn-play-toggle">暂停</button>
+      <button class="pill-btn btn-step">单帧步进</button>
+      <button class="pill-btn btn-fmt-toggle">切 GIF</button>
+      <button class="pill-btn btn-show-sheet">看整张图集</button>
+    </div>
+    <div class="card-meta">
+      <div>${desc} · ${item.frame_spec}</div>
+      <div>生产图集：<strong>${(item.prod_sheet_bytes/1024).toFixed(1)} KB</strong>（WebP） | 动图 WebP ${(item.preview_webp_bytes/1024).toFixed(0)}KB / GIF ${(item.preview_gif_bytes/1024).toFixed(0)}KB</div>
+      <div class="mono">${item.prod_sheet_rel}</div>
+    </div>
+  `;
+
+  const canvas = card.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  const frameIdxEl = card.querySelector('.frame-idx');
+  const img = new Image();
+  img.src = item.prod_sheet_rel;
+
+  const player = {
+    img, ctx, canvas, meta, frameIdxEl,
+    playing: true, frame: 0, lastTick: performance.now(),
+    draw() {
+      if (!img.complete || img.naturalWidth === 0) return;
+      ctx.clearRect(0, 0, meta.frameWidth, meta.frameHeight);
+      const col = this.frame % meta.cols;
+      const row = Math.floor(this.frame / meta.cols);
+      ctx.drawImage(
+        img,
+        col * meta.frameWidth, row * meta.frameHeight, meta.frameWidth, meta.frameHeight,
+        0, 0, meta.frameWidth, meta.frameHeight
+      );
+      frameIdxEl.textContent = String(this.frame + 1);
+    }
+  };
+  img.onload = () => player.draw();
+  vfxPlayers.push(player);
+
+  const btnPlay = card.querySelector('.btn-play-toggle');
+  btnPlay.addEventListener('click', () => {
+    player.playing = !player.playing;
+    btnPlay.textContent = player.playing ? '暂停' : '播放';
+  });
+  card.querySelector('.btn-step').addEventListener('click', () => {
+    player.playing = false;
+    btnPlay.textContent = '播放';
+    player.frame = (player.frame + 1) % meta.frameCount;
+    player.draw();
+  });
+
+  const prevImg = card.querySelector('.vfx-preview-img');
+  const prevFmt = card.querySelector('.prev-fmt');
+  let usingGif = false;
+  card.querySelector('.btn-fmt-toggle').addEventListener('click', (e) => {
+    usingGif = !usingGif;
+    prevImg.src = usingGif ? item.preview_gif_rel : item.preview_webp_rel;
+    prevFmt.textContent = usingGif ? 'GIF' : 'WebP';
+    e.target.textContent = usingGif ? '切 WebP' : '切 GIF';
+  });
+  prevImg.addEventListener('click', () => openLightbox(prevImg.src, `${title} — 动图预览`));
+  card.querySelector('.btn-show-sheet').addEventListener('click', () => openLightbox(item.prod_sheet_rel, `${title} — 生产透明序列帧图集 (${item.sheet_dim})`));
+
+  vfxGrid.appendChild(card);
+});
+
+function animateVfx(now) {
+  for (const p of vfxPlayers) {
+    if (!p.playing) continue;
+    const interval = 1000 / (p.meta.fps || 15);
+    if (now - p.lastTick >= interval) {
+      p.lastTick = now;
+      p.frame = (p.frame + 1) % p.meta.frameCount;
+      p.draw();
+    }
+  }
+  requestAnimationFrame(animateVfx);
+}
+requestAnimationFrame(animateVfx);
+
+document.querySelectorAll('[data-vfxbg]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-vfxbg]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const cls = btn.dataset.vfxbg;
+    document.querySelectorAll('.vfx-canvas-pane').forEach(p => {
+      p.classList.remove('bg-checker', 'bg-paper', 'bg-dark');
+      p.classList.add(cls);
+    });
+  });
+});
+
+// 5. Render 14 Voices
+const voiceGrid = document.getElementById('voice-grid');
+const audioEls = [];
+let playAllActive = false;
+
+report.voices.forEach((v, idx) => {
+  const card = document.createElement('div');
+  card.className = 'voice-card';
+  const badge = v.wordId === 'paperweight' ? '镇纸' : v.wordId === 'victory' ? '大捷' : v.wordId === 'defeat' ? '惜败' : v.wordId;
+  card.innerHTML = `
+    <div class="voice-top">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span class="voice-word">${badge}</span>
+        <span class="voice-line">${v.text}</span>
+      </div>
+      <span class="tag remote">${v.duration_sec.toFixed(2)}s · ${(v.bytes/1024).toFixed(1)}KB</span>
+    </div>
+    <audio controls preload="metadata" src="${v.prod_rel}"></audio>
+    <div class="mono" style="color:var(--ink-muted);">
+      ${v.file} · ${v.sample_rate}Hz Mono · mean ${v.mean_db}dB / peak ${v.max_db}dB
+    </div>
+  `;
+  const audio = card.querySelector('audio');
+  audio.addEventListener('play', () => {
+    audioEls.forEach((other, i) => { if (i !== idx) other.pause(); });
+  });
+  audio.addEventListener('ended', () => {
+    if (playAllActive && idx + 1 < audioEls.length) {
+      audioEls[idx + 1].currentTime = 0;
+      audioEls[idx + 1].play();
+    } else if (playAllActive) {
+      playAllActive = false;
+      document.getElementById('voice-status').textContent = '14 句全部试听完毕。';
+    }
+  });
+  audioEls.push(audio);
+  voiceGrid.appendChild(card);
+});
+
+document.getElementById('btn-play-all').addEventListener('click', () => {
+  if (!audioEls.length) return;
+  playAllActive = true;
+  document.getElementById('voice-status').textContent = '正在顺序连播全部 14 句国风男声吟诵...';
+  audioEls[0].currentTime = 0;
+  audioEls[0].play();
+});
+document.getElementById('btn-stop-all').addEventListener('click', () => {
+  playAllActive = false;
+  audioEls.forEach(a => { a.pause(); a.currentTime = 0; });
+  document.getElementById('voice-status').textContent = '已停止播放。';
+});
+</script>
+</body>
+</html>

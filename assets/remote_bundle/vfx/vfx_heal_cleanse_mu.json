@@ -1,0 +1,14 @@
+{
+  "name": "heal_cleanse_mu",
+  "sheet": "vfx_heal_cleanse_mu_sheet.webp",
+  "cols": 4,
+  "rows": 3,
+  "frameCount": 12,
+  "frameWidth": 160,
+  "frameHeight": 160,
+  "fps": 12,
+  "loop": false,
+  "blendMode": "NORMAL",
+  "bundle": "remote_bundle",
+  "hiresSheet": "raw_assets/vfx_sheets_hires/vfx_heal_cleanse_mu_sheet.png"
+}
