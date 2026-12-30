@@ -118,12 +118,15 @@ export interface UnitSlot {
   maxHp: number;
   atk: number;
   shield: number;
+  shieldMs: number;
   atkTimerMs: number;
   skillTimerMs: number;
   stunMs: number;
   rootMs: number;
   burnDps: number;
   burnMs: number;
+  poisonDps: number;
+  poisonMs: number;
   weakenRatio: number;
   weakenMs: number;
   frenzyBonus: number;
@@ -145,6 +148,8 @@ export interface CommanderSide {
   bench: string[];
   doubleNextDeploy: boolean;
   rescueUsed: boolean;
+  omniUsedCount: number;
+  aiSpellTimerMs: number;
   graveyardWordIds: string[];
   graveyardCols: number[];
   graveyardCount: number;
@@ -158,6 +163,7 @@ export class SynthesisEngine {
   private pairToResult = new Map<string, string>();
   private adjacencyPreview = new Map<string, Map<string, string>>();
   private omniBestUpgrade = new Map<string, string>();
+  private omniCandidates = new Map<string, string[]>();
 
   constructor(recipes: RecipeEntry[], wordLookup: Map<string, WordConfig>) {
     for (const { partA, partB, resultId } of recipes) {
@@ -169,6 +175,19 @@ export class SynthesisEngine {
       }
       this.registerOmniCandidate(partA, partB, resultId, wordLookup);
       this.registerOmniCandidate(partB, partA, resultId, wordLookup);
+    }
+    // 按阶位降序整理每个汉字与 ★ 万能墨滴的全部合法分支候选
+    for (const [baseWord, list] of this.omniCandidates.entries()) {
+      list.sort((a, b) => {
+        const ta = wordLookup.get(a)?.tier ?? 1;
+        const tb = wordLookup.get(b)?.tier ?? 1;
+        if (tb !== ta) return tb - ta;
+        const prio = (id: string) => (id === '焚' || id === '焱' || id === '晶' ? 1 : 0);
+        return prio(b) - prio(a);
+      });
+      if (list.length > 0 && !this.omniBestUpgrade.has(baseWord)) {
+        this.omniBestUpgrade.set(baseWord, list[0]);
+      }
     }
     // 注册 ★ 万能墨滴的全局预览映射表
     this.adjacencyPreview.set(OMNI_WORD_ID, this.omniBestUpgrade);
@@ -201,6 +220,15 @@ export class SynthesisEngine {
     if (partnerCfg && partnerCfg.tier !== 1) {
       return;
     }
+    let list = this.omniCandidates.get(baseWord);
+    if (!list) {
+      list = [];
+      this.omniCandidates.set(baseWord, list);
+    }
+    if (!list.includes(resultId)) {
+      list.push(resultId);
+    }
+
     const currentBest = this.omniBestUpgrade.get(baseWord);
     if (!currentBest) {
       this.omniBestUpgrade.set(baseWord, resultId);
@@ -208,7 +236,7 @@ export class SynthesisEngine {
     }
     const curCfg = lookup.get(currentBest);
     const nextCfg = lookup.get(resultId);
-    // 优先选择阶位更高或跨系爆发代表字（如 林+★ 优先合出 焚）
+    // 默认择优（供 AI 与单结果直合使用）：优先阶位更高或跨系爆发代表字
     if (
       (nextCfg?.tier ?? 0) > (curCfg?.tier ?? 0) ||
       resultId === '焚' ||
@@ -219,11 +247,35 @@ export class SynthesisEngine {
     }
   }
 
-  public tryMerge(wordA: string, wordB: string): string | null {
+  /** 返回某个字块与 ★ 万能墨滴组合时的全部可选产出汉字（如 林 -> ['焚', '森']，从 -> ['众', '坐']） */
+  public getOmniMergeCandidates(baseWord: string): ReadonlyArray<string> {
+    if (baseWord === OMNI_WORD_ID) return EMPTY_CANDIDATES;
+    return this.omniCandidates.get(baseWord) ?? EMPTY_CANDIDATES;
+  }
+
+  /** 返回两个字块 1+1 合成的全部可选结果（含 ★ 多分支） */
+  public getMergeCandidates(wordA: string, wordB: string): ReadonlyArray<string> {
+    if (wordA === OMNI_WORD_ID && wordB === OMNI_WORD_ID) return EMPTY_CANDIDATES;
+    if (wordA === OMNI_WORD_ID) return this.getOmniMergeCandidates(wordB);
+    if (wordB === OMNI_WORD_ID) return this.getOmniMergeCandidates(wordA);
+    const direct = this.pairToResult.get(this.makeKey(wordA, wordB));
+    return direct ? [direct] : EMPTY_CANDIDATES;
+  }
+
+  public tryMerge(wordA: string, wordB: string, preferredResultId?: string): string | null {
     if (wordA === OMNI_WORD_ID && wordB === OMNI_WORD_ID) return null;
-    if (wordA === OMNI_WORD_ID) return this.omniBestUpgrade.get(wordB) ?? null;
-    if (wordB === OMNI_WORD_ID) return this.omniBestUpgrade.get(wordA) ?? null;
-    return this.pairToResult.get(this.makeKey(wordA, wordB)) ?? null;
+    if (wordA === OMNI_WORD_ID || wordB === OMNI_WORD_ID) {
+      const base = wordA === OMNI_WORD_ID ? wordB : wordA;
+      const cands = this.getOmniMergeCandidates(base);
+      if (cands.length === 0) return null;
+      if (preferredResultId && cands.includes(preferredResultId)) {
+        return preferredResultId;
+      }
+      return this.omniBestUpgrade.get(base) ?? cands[0];
+    }
+    const direct = this.pairToResult.get(this.makeKey(wordA, wordB)) ?? null;
+    if (direct && preferredResultId && preferredResultId !== direct) return null;
+    return direct;
   }
 
   public getHighlightPreviews(heldWord: string): ReadonlyMap<string, string> {
@@ -232,7 +284,8 @@ export class SynthesisEngine {
 }
 
 const EMPTY_PREVIEW_MAP: ReadonlyMap<string, string> = new Map();
-const DIVINE_TIER3_POOL = ['焱', '焚', '森', '垚', '晶', '众', '坐', '昭', '沼'];
+const EMPTY_CANDIDATES: ReadonlyArray<string> = [];
+const DIVINE_TIER3_POOL = ['焱', '焚', '森', '垚', '晶', '众', '坐', '昭', '沼', '淡', '品'];
 
 // ============================================================================
 // 2. 前端低 GC 确定性战斗与动态导演核心
@@ -241,6 +294,8 @@ const DIVINE_TIER3_POOL = ['焱', '焚', '森', '垚', '晶', '众', '坐', '昭
 export class BattleSim {
   public static readonly MAX_UNITS = 64;
   public static readonly MAX_EVENTS = 256;
+  public static readonly MAX_OMNI_PER_MATCH = 2;
+  public static readonly OVERTIME_MAX_MS = 16000;
   private static readonly MAX_GRAVEYARD = 12;
 
   public readonly synth: SynthesisEngine;
@@ -250,6 +305,8 @@ export class BattleSim {
   public phase: MatchPhase = MatchPhase.PREP;
   public currentWave = 1;
   public phaseTimerMs = 0;
+  public isOvertime = false;
+  public overtimeElapsedMs = 0;
   public pendingRescueSide: -1 | 0 | 1 = -1;
   public winner: -1 | 0 | 1 = -1;
 
@@ -358,6 +415,51 @@ export class BattleSim {
     return this.sideWordMaps[sideId].get(wordId);
   }
 
+  public setRescueFreezeEnabled(enabled: boolean): void {
+    this.enableRescueFreeze = enabled;
+  }
+
+  /**
+   * 兑现 GDD 顶部“敌方当前波次预告气泡”：
+   * 读取敌方砚台已蓄势的最高阶奇术/诡道，或敌方场上核心三阶/二阶阵眼，生成战术预警文案。
+   */
+  public getEnemyWaveForecast(): string {
+    if (this.isOvertime) {
+      return '天火焚印 · 全军狂暴死斗直至将印碎裂！';
+    }
+    const enemyBench = this.sides[1].bench;
+    let topBenchCfg: WordConfig | null = null;
+    for (const wid of enemyBench) {
+      const cfg = this.sideWordMaps[1].get(wid);
+      if (cfg && (!topBenchCfg || cfg.tier > topBenchCfg.tier)) {
+        topBenchCfg = cfg;
+      }
+    }
+    if (topBenchCfg && topBenchCfg.tier >= 3) {
+      return `敌阵蓄势三阶【${topBenchCfg.id}·${topBenchCfg.tagLabel}】，开战将发！`;
+    }
+    if (topBenchCfg && topBenchCfg.tier === 2) {
+      return `敌方手握【${topBenchCfg.id}·${topBenchCfg.tagLabel}】，开战后择机施放`;
+    }
+
+    let topBoardCfg: WordConfig | null = null;
+    for (let i = 0; i < BattleSim.MAX_UNITS; i++) {
+      const u = this.unitPool[i];
+      if (!u.active || u.hp <= 0 || u.owner !== 1) continue;
+      if (!topBoardCfg || u.cfg.tier > topBoardCfg.tier) {
+        topBoardCfg = u.cfg;
+      }
+    }
+    if (topBoardCfg && topBoardCfg.tier >= 3) {
+      return `敌军三阶【${topBoardCfg.id}·${topBoardCfg.tagLabel}】镇场，宜合奇术破之`;
+    }
+    if (this.arenaDefenseWaves[1].length > 0 && this.currentWave === 1) {
+      const nextW = this.arenaDefenseWaves[1][0].w;
+      return `守擂残阵：第 2 波将增援压轴【${nextW}】`;
+    }
+    return '抽字 1+1 合阵 · 墨战期亦可随时落子施符';
+  }
+
   private scheduleArenaDefenseWaves(units: ArenaDefenseUnit[]): void {
     const valid = units
       .map((u) => ({ u, cfg: this.sideWordMaps[1].get(u.w) }))
@@ -429,6 +531,8 @@ export class BattleSim {
       if (this.phaseTimerMs <= 0) {
         if (this.currentWave < this.spec.maxWaves) {
           this.startWavePrep(this.currentWave + 1);
+        } else if (!this.isOvertime) {
+          this.enterOvertimeSuddenDeath();
         } else {
           this.resolveMatchByRemainingHp();
         }
@@ -470,7 +574,12 @@ export class BattleSim {
     return picked.id;
   }
 
-  public mergeBenchSlots(sideId: 0 | 1, fromSlot: number, toSlot: number): string | null {
+  public mergeBenchSlots(
+    sideId: 0 | 1,
+    fromSlot: number,
+    toSlot: number,
+    preferredResultId?: string
+  ): string | null {
     const side = this.sides[sideId];
     if (
       fromSlot === toSlot ||
@@ -481,7 +590,7 @@ export class BattleSim {
     ) {
       return null;
     }
-    const resId = this.synth.tryMerge(side.bench[fromSlot], side.bench[toSlot]);
+    const resId = this.synth.tryMerge(side.bench[fromSlot], side.bench[toSlot], preferredResultId);
     if (!resId) return null;
 
     side.bench[toSlot] = resId;
@@ -489,6 +598,54 @@ export class BattleSim {
     const adjustedSlot = fromSlot < toSlot ? toSlot - 1 : toSlot;
     this.emitEvent(SimEventType.BENCH_UPDATED, sideId, 0, 0, resId, adjustedSlot, 0, side.ink, 1);
     return resId;
+  }
+
+  /**
+   * 校验当前盘面下某张法术/诡道牌是否具有有效作用目标（防止玩家在空场误拖纯增益/单体控制导致白白吞牌）
+   */
+  public canCastSpellMeaningfully(sideId: 0 | 1, wordId: string): { ok: boolean; reason?: string } {
+    const cfg = this.sideWordMaps[sideId].get(wordId);
+    if (!cfg || cfg.spawnCount > 0) return { ok: true };
+
+    this.rebuildScratchSlices();
+    const allies = sideId === 0 ? this.scratchEffSide0 : this.scratchEffSide1;
+    const allyCount = sideId === 0 ? this.effCount0 : this.effCount1;
+    const enemyCount = sideId === 0 ? this.effCount1 : this.effCount0;
+
+    switch (cfg.skill.effectKey) {
+      case 'SINGLE_HEAL_CLEANSE': {
+        if (allyCount === 0) {
+          return { ok: false, reason: '场上暂无我方士兵，请先落子再施【水·墨露】！' };
+        }
+        let anyNeed = false;
+        for (let i = 0; i < allyCount; i++) {
+          const a = allies[i];
+          if (a.hp < a.maxHp || a.stunMs > 0 || a.burnMs > 0 || a.poisonMs > 0) {
+            anyNeed = true;
+            break;
+          }
+        }
+        if (!anyNeed) {
+          return { ok: false, reason: '我方士兵均满血无异常，无需浪费【水·墨露】！' };
+        }
+        return { ok: true };
+      }
+      case 'SINGLE_SUN_BLESS':
+      case 'MINI_RALLY':
+      case 'TEAM_SHIELD':
+        if (allyCount === 0) {
+          return { ok: false, reason: `场上暂无我方士兵，请先上阵兵马再施【${cfg.id}·${cfg.tagLabel}】！` };
+        }
+        return { ok: true };
+      case 'SEAL_SINGLE':
+      case 'ROOT_AOE':
+        if (enemyCount === 0) {
+          return { ok: false, reason: `敌阵当前空无一兵，留待敌军现身再施【${cfg.id}·${cfg.tagLabel}】！` };
+        }
+        return { ok: true };
+      default:
+        return { ok: true };
+    }
   }
 
   public deployFromBench(sideId: 0 | 1, benchSlot: number, col: number, customY?: number): boolean {
@@ -513,10 +670,14 @@ export class BattleSim {
 
   /**
    * 【激励视频 1：神来之笔·万能墨滴】
-   * 向指定阵营砚台发放一枚通配符 ★（若砚台已满则临时扩容 1 格确保必得）
+   * 向指定阵营砚台发放一枚通配符 ★（单局上限 MAX_OMNI_PER_MATCH 次，若砚台已满则临时扩容 1 格确保必得；超限返回 -1）
    */
-  public grantOmniInk(sideId: 0 | 1): number {
+  public grantOmniInk(sideId: 0 | 1, ignoreLimit = false): number {
     const side = this.sides[sideId];
+    if (!ignoreLimit && side.omniUsedCount >= BattleSim.MAX_OMNI_PER_MATCH) {
+      return -1;
+    }
+    side.omniUsedCount += 1;
     if (side.bench.length >= side.benchCapacity) {
       side.benchCapacity += 1;
     }
@@ -628,26 +789,53 @@ export class BattleSim {
       }
     }
 
-    // 若某侧由 AI 接管，先统一完成抽字、合字与实体单位落子，再交错释放即发法术，消除先手空放偏差
+    // 若某侧由 AI 接管，备战期仅完成抽字、1+1 合字与驻场兵种布阵；
+    // 即发奇术/诡道保留在砚台中供顶部预告，并推迟到进入 COMBAT 开战后按节奏择机释放，彻底杜绝备战 0ms 空放！
     const ai0 = this.sides[0].mode !== 'MANUAL_PLAYER';
     const ai1 = this.sides[1].mode !== 'MANUAL_PLAYER';
     if (ai0) this.runDirectorMergeAndDeployUnits(this.sides[0], this.sides[1]);
     if (ai1) this.runDirectorMergeAndDeployUnits(this.sides[1], this.sides[0]);
-
-    if (wave % 2 === 1) {
-      if (ai0) this.runDirectorCastSpells(this.sides[0]);
-      if (ai1) this.runDirectorCastSpells(this.sides[1]);
-    } else {
-      if (ai1) this.runDirectorCastSpells(this.sides[1]);
-      if (ai0) this.runDirectorCastSpells(this.sides[0]);
-    }
   }
 
   private enterCombatPhase(): void {
     this.phase = MatchPhase.COMBAT;
     this.phaseTimerMs = this.spec.waveDurationMs;
     this.tickAccumulatorMs = 0;
+    // 奇偶波次交替首轮 AI 施法微延迟，保持严格先手/后手公平，同时留给玩家开战反应时间
+    const firstDelay = 900;
+    const secondDelay = 1200;
+    if (this.currentWave % 2 === 1) {
+      this.sides[0].aiSpellTimerMs = firstDelay;
+      this.sides[1].aiSpellTimerMs = secondDelay;
+    } else {
+      this.sides[1].aiSpellTimerMs = firstDelay;
+      this.sides[0].aiSpellTimerMs = secondDelay;
+    }
     this.emitEvent(SimEventType.PHASE_CHANGED, 0, 0, 0, '', 0, 0, MatchPhase.COMBAT, this.currentWave);
+  }
+
+  /**
+   * 第 5 波 12 秒未分胜负时无缝切入【狂暴加时死斗】：
+   * 全军攻速/移速激增 + 天火持续灼烧双帅将印，直至一方将印真正碎裂（自然触发玩家 1 血【镇纸护印】救赎点位）
+   */
+  private enterOvertimeSuddenDeath(): void {
+    this.isOvertime = true;
+    this.overtimeElapsedMs = 0;
+    this.phase = MatchPhase.COMBAT;
+    this.phaseTimerMs = BattleSim.OVERTIME_MAX_MS;
+    this.sides[0].ink += 2;
+    this.sides[1].ink += 2;
+    this.emitEvent(
+      SimEventType.PHASE_CHANGED,
+      0,
+      0,
+      0,
+      '',
+      0,
+      0,
+      MatchPhase.COMBAT,
+      this.spec.maxWaves + 1
+    );
   }
 
   private runDirectorMergeAndDeployUnits(self: CommanderSide, enemy: CommanderSide): void {
@@ -656,6 +844,24 @@ export class BattleSim {
       self.mode === 'STAGE3_NEAR_MISS_AI' &&
       this.currentWave >= 3 &&
       enemy.commanderHp / enemy.maxCommanderHp < 0.22;
+
+    // 近失导演读盘克制感知：扫描玩家当前场上阵容特征以便挑选针对性合字
+    let enemyUnits = 0;
+    let enemyWood = 0;
+    let enemyHeavyOrShield = 0;
+    let enemyTopAtk = 0;
+    if (self.mode === 'STAGE3_NEAR_MISS_AI') {
+      for (let k = 0; k < BattleSim.MAX_UNITS; k++) {
+        const u = this.unitPool[k];
+        if (!u.active || u.hp <= 0 || u.owner === self.id) continue;
+        enemyUnits++;
+        if (u.isWood) enemyWood++;
+        if (u.shield > 0 || u.cfg.armorType === 'HEAVY' || u.cfg.armorType === 'STRUCTURE') {
+          enemyHeavyOrShield++;
+        }
+        if (u.atk > enemyTopAtk) enemyTopAtk = u.atk;
+      }
+    }
 
     for (let step = 0; step < 12; step++) {
       while (self.ink >= 1 && self.bench.length < self.benchCapacity) {
@@ -670,12 +876,18 @@ export class BattleSim {
         for (let j = i + 1; j < self.bench.length; j++) {
           const resId = this.synth.tryMerge(self.bench[i], self.bench[j]);
           if (!resId) continue;
-          const cfg = this.wordMap.get(resId)!;
+          const cfg = this.sideWordMaps[self.id].get(resId) ?? this.wordMap.get(resId)!;
           if (self.mode === 'STAGE1_EASY_AI' && cfg.tier >= 3) continue;
           if (self.mode === 'STAGE1_EASY_AI' && cfg.tier === 2 && this.nextRandom() < 0.65) continue;
           if (throttleLethal && cfg.tier === 3) continue;
 
-          const score = cfg.tier * 100 + this.nextRandom() * 30;
+          let score = cfg.tier * 100 + this.nextRandom() * 30;
+          if (self.mode === 'STAGE3_NEAR_MISS_AI') {
+            if ((resId === '焱' || resId === '沼' || resId === '困') && enemyUnits >= 3) score += 55;
+            else if (resId === '焚' && enemyWood > 0) score += 70;
+            else if ((resId === '晶' || resId === '淡') && enemyHeavyOrShield > 0) score += 55;
+            else if ((resId === '枉' || resId === '囚') && enemyTopAtk >= 35) score += 50;
+          }
           if (score > bestScore) {
             bestScore = score;
             bestI = i;
@@ -691,17 +903,24 @@ export class BattleSim {
       }
     }
 
-    // 优先打出【沓】双发增益，再部署场上实体单位（spawnCount > 0），将法术留到双方落子后再释放
-    for (let idx = self.bench.length - 1; idx >= 0; idx--) {
-      if (self.bench[idx] === '沓') {
-        this.deployFromBench(self.id, idx, 1);
-        break;
+    // 仅当砚台内有二/三阶实体单位可立即双发时才在备战期先打【沓】；否则留在开战期配合法术释放
+    const hasTier2PlusUnit = self.bench.some((wid) => {
+      const c = this.sideWordMaps[self.id].get(wid);
+      return Boolean(c && c.spawnCount > 0 && c.tier >= 2);
+    });
+    if (hasTier2PlusUnit) {
+      for (let idx = self.bench.length - 1; idx >= 0; idx--) {
+        if (self.bench[idx] === '沓') {
+          this.deployFromBench(self.id, idx, 1);
+          break;
+        }
       }
     }
+
     const maxDeploy = self.mode === 'STAGE1_EASY_AI' ? Math.max(1, self.bench.length - 1) : self.bench.length;
     let deployed = 0;
     for (let idx = 0; idx < self.bench.length && deployed < maxDeploy; ) {
-      const cfg = this.wordMap.get(self.bench[idx]);
+      const cfg = this.sideWordMaps[self.id].get(self.bench[idx]);
       if (cfg && cfg.spawnCount > 0) {
         const col = Math.floor(this.nextRandom() * this.spec.cols);
         this.deployFromBench(self.id, idx, col);
@@ -712,11 +931,115 @@ export class BattleSim {
     }
   }
 
-  private runDirectorCastSpells(self: CommanderSide): void {
+  /**
+   * 开战期（COMBAT）AI 按节奏择机释放即发法术与消耗【昌】产出的墨滴补牌：
+   * 杜绝备战 0ms 对空盘面浪费【囚/困/水】，并赋予战斗真实的技能交锋节奏。
+   */
+  private stepDirectorCombatActions(self: CommanderSide, dtMs: number): void {
+    if (self.mode === 'MANUAL_PLAYER' || this.phase !== MatchPhase.COMBAT) return;
+
+    self.aiSpellTimerMs -= dtMs;
+    if (self.aiSpellTimerMs > 0) return;
+    self.aiSpellTimerMs = self.mode === 'STAGE1_EASY_AI' ? 1900 : 1250;
+
+    // 若战斗中【昌】产出了新墨滴（或加时死斗获赠墨滴），AI 可在战中抽字、合字并补兵
+    if (self.ink >= 1 && self.bench.length < self.benchCapacity) {
+      const enemy = this.sides[(1 - self.id) as 0 | 1];
+      this.runDirectorMergeAndDeployUnits(self, enemy);
+      this.rebuildScratchSlices();
+    }
+
     const reserveCount = self.mode === 'STAGE1_EASY_AI' ? 1 : 0;
-    while (self.bench.length > reserveCount) {
-      const col = Math.floor(this.nextRandom() * this.spec.cols);
-      if (!this.deployFromBench(self.id, 0, col)) break;
+    if (self.bench.length <= reserveCount) return;
+
+    const allies = self.id === 0 ? this.scratchEffSide0 : this.scratchEffSide1;
+    const allyCount = self.id === 0 ? this.effCount0 : this.effCount1;
+    const enemies = self.id === 0 ? this.scratchEffSide1 : this.scratchEffSide0;
+    const enemyCount = self.id === 0 ? this.effCount1 : this.effCount0;
+    const benchFullPressure = self.bench.length >= self.benchCapacity && self.ink >= 1;
+    const lateWaveElapsed = this.isOvertime || this.phaseTimerMs <= this.spec.waveDurationMs - 4500;
+
+    // 若手牌有【沓】且还有另一张可打出的牌，优先开启【沓】双发
+    const taIdx = self.bench.indexOf('沓');
+    if (taIdx >= 0 && self.bench.length >= 2) {
+      this.deployFromBench(self.id, taIdx, 1);
+      return;
+    }
+
+    for (let idx = 0; idx < self.bench.length; idx++) {
+      const wid = self.bench[idx];
+      const cfg = this.sideWordMaps[self.id].get(wid);
+      if (!cfg) continue;
+
+      if (cfg.spawnCount > 0) {
+        const col = Math.floor(this.nextRandom() * this.spec.cols);
+        this.deployFromBench(self.id, idx, col);
+        return;
+      }
+
+      const sk = cfg.skill.effectKey;
+      let shouldCast = true;
+
+      if (sk === 'SINGLE_HEAL_CLEANSE') {
+        let hurtOrDebuffed = false;
+        for (let i = 0; i < allyCount; i++) {
+          const a = allies[i];
+          if (a.hp < a.maxHp * 0.9 || a.stunMs > 0 || a.burnMs > 0 || a.poisonMs > 0) {
+            hurtOrDebuffed = true;
+            break;
+          }
+        }
+        shouldCast = hurtOrDebuffed || benchFullPressure;
+      } else if (sk === 'CLEANSE_TEAM_HEAL') {
+        let hurtOrDebuffed = false;
+        for (let i = 0; i < allyCount; i++) {
+          const a = allies[i];
+          if (
+            a.hp < a.maxHp * 0.88 ||
+            a.stunMs > 0 ||
+            a.rootMs > 0 ||
+            a.burnMs > 0 ||
+            a.poisonMs > 0 ||
+            a.weakenMs > 0
+          ) {
+            hurtOrDebuffed = true;
+            break;
+          }
+        }
+        shouldCast =
+          hurtOrDebuffed ||
+          (allyCount === 0 && self.commanderHp < self.maxCommanderHp * 0.85) ||
+          benchFullPressure;
+      } else if (sk === 'SEAL_SINGLE' || sk === 'ROOT_AOE') {
+        shouldCast = enemyCount > 0 || benchFullPressure;
+      } else if (sk === 'TEAM_SHIELD' || sk === 'MINI_RALLY' || sk === 'SINGLE_SUN_BLESS') {
+        shouldCast = allyCount > 0 || benchFullPressure;
+      } else if (sk === 'BETRAY_TOP_ATK') {
+        let hasAttacker = false;
+        for (let i = 0; i < enemyCount; i++) {
+          if (enemies[i].atk > 0) {
+            hasAttacker = true;
+            break;
+          }
+        }
+        shouldCast = hasAttacker || (enemyCount === 0 && lateWaveElapsed) || benchFullPressure;
+      } else if (
+        sk === 'SINGLE_BURN' ||
+        sk === 'COLUMN_BURN' ||
+        sk === 'METEOR_ALL' ||
+        sk === 'DETONATE_WOOD' ||
+        sk === 'DISPEL_WEAKEN_ALL' ||
+        sk === 'EXECUTE_GREATSWORD' ||
+        sk === 'POISON_SWAMP'
+      ) {
+        shouldCast = enemyCount > 0 || lateWaveElapsed || benchFullPressure;
+      }
+
+      if (shouldCast) {
+        const targetCol = enemyCount > 0 ? this.findDensestColumn(enemies, enemyCount) : 1;
+        this.deployFromBench(self.id, idx, targetCol);
+        return;
+      }
     }
   }
 
@@ -726,22 +1049,78 @@ export class BattleSim {
     // 单遍零分配扫描：填充双方有效阵营切片、人数光环与暴击图腾
     this.rebuildScratchSlices();
 
+    // AI 开战期按节奏择机释放奇术与补兵
+    if (this.sides[0].mode !== 'MANUAL_PLAYER') {
+      this.stepDirectorCombatActions(this.sides[0], dtMs);
+      if (this.phase !== MatchPhase.COMBAT) return;
+    }
+    if (this.sides[1].mode !== 'MANUAL_PLAYER') {
+      this.stepDirectorCombatActions(this.sides[1], dtMs);
+      if (this.phase !== MatchPhase.COMBAT) return;
+    }
+
+    // 决胜加时死斗：天火持续灼烧双帅将印（先结算当前血量较低一侧，若玩家濒死则正常触发 1 血【镇纸护印】！）
+    if (this.isOvertime && this.phase === MatchPhase.COMBAT) {
+      this.overtimeElapsedMs += dtMs;
+      const otSec = this.overtimeElapsedMs / 1000;
+      const scorchDps = otSec < 5 ? 95 : otSec < 10 ? 170 : 280;
+      const scorchDmg = scorchDps * dtSec;
+      const firstSide: 0 | 1 = this.sides[0].commanderHp <= this.sides[1].commanderHp ? 0 : 1;
+      const secondSide: 0 | 1 = (1 - firstSide) as 0 | 1;
+      this.damageCommander(firstSide, scorchDmg, '焱', true);
+      if (this.phase !== MatchPhase.COMBAT) return;
+      this.damageCommander(secondSide, scorchDmg, '焱', true);
+      if (this.phase !== MatchPhase.COMBAT) return;
+    }
+
+    this.rebuildScratchSlices();
+    const overtimeMult = this.isOvertime ? 1.65 : 1.0;
+
     for (let i = 0; i < BattleSim.MAX_UNITS; i++) {
       const u = this.unitPool[i];
       if (!u.active || u.hp <= 0) continue;
 
       if (u.burnMs > 0) {
         u.burnMs = Math.max(0, u.burnMs - dtMs);
-        this.applyUnitDamage(u, u.burnDps * dtSec, true);
+        const tickBurn = u.burnDps * dtSec;
+        if (u.burnMs <= 0) u.burnDps = 0;
+        this.applyUnitDamage(u, tickBurn, true);
         if (u.hp <= 0) {
           this.handleUnitDeath(u);
           continue;
         }
       }
 
-      if (u.weakenMs > 0) u.weakenMs = Math.max(0, u.weakenMs - dtMs);
-      if (u.frenzyMs > 0) u.frenzyMs = Math.max(0, u.frenzyMs - dtMs);
-      if (u.slowMs > 0) u.slowMs = Math.max(0, u.slowMs - dtMs);
+      if (u.poisonMs > 0) {
+        u.poisonMs = Math.max(0, u.poisonMs - dtMs);
+        const tickPoison = u.poisonDps * dtSec;
+        if (u.poisonMs <= 0) u.poisonDps = 0;
+        this.applyUnitDamage(u, tickPoison, true);
+        if (u.hp <= 0) {
+          this.handleUnitDeath(u);
+          continue;
+        }
+      }
+
+      if (u.shieldMs > 0) {
+        u.shieldMs = Math.max(0, u.shieldMs - dtMs);
+        if (u.shieldMs <= 0) {
+          u.shield = 0;
+        }
+      }
+
+      if (u.weakenMs > 0) {
+        u.weakenMs = Math.max(0, u.weakenMs - dtMs);
+        if (u.weakenMs <= 0) u.weakenRatio = 0;
+      }
+      if (u.frenzyMs > 0) {
+        u.frenzyMs = Math.max(0, u.frenzyMs - dtMs);
+        if (u.frenzyMs <= 0) u.frenzyBonus = 0;
+      }
+      if (u.slowMs > 0) {
+        u.slowMs = Math.max(0, u.slowMs - dtMs);
+        if (u.slowMs <= 0) u.slowRatio = 0;
+      }
       if (u.betrayMs > 0) u.betrayMs = Math.max(0, u.betrayMs - dtMs);
       if (u.rootMs > 0) u.rootMs = Math.max(0, u.rootMs - dtMs);
 
@@ -757,11 +1136,13 @@ export class BattleSim {
       const enemyCount = effOwner === 0 ? this.effCount1 : this.effCount0;
 
       const speedMult =
-        (1 + (u.frenzyMs > 0 ? u.frenzyBonus : 0)) * (1 - (u.slowMs > 0 ? u.slowRatio : 0));
+        overtimeMult *
+        (1 + (u.frenzyMs > 0 ? u.frenzyBonus : 0)) *
+        (1 - (u.slowMs > 0 ? u.slowRatio : 0));
 
-      // 周期性建筑与巨像技能结算
+      // 周期性建筑与巨像技能结算（决胜加时死斗期不再额外产墨，避免产墨台在加时无限爆费）
       const sk = u.cfg.skill;
-      if (sk.cooldownMs > 0) {
+      if (sk.cooldownMs > 0 && !(this.isOvertime && sk.effectKey === 'INK_GENERATOR')) {
         u.skillTimerMs -= dtMs * speedMult;
         if (u.skillTimerMs <= 0) {
           u.skillTimerMs = sk.cooldownMs;
@@ -769,13 +1150,12 @@ export class BattleSim {
         }
       }
 
-      // 索敌、普攻与行军推进
+      // 索敌、普攻与行军推进（射程够到敌帅的攻城车/远程炮塔在无兵阻挡时亦可轰击敌帅）
       const target = this.acquireTargetInSlice(u, enemies, enemyCount);
       const enemyBaseY = effOwner === 0 ? 4.8 : 0.2;
       const canHitBase =
         !target &&
         u.atk > 0 &&
-        u.cfg.moveSpeedCellsPerSec > 0 &&
         Math.abs(enemyBaseY - u.y) <= Math.max(0.8, u.cfg.rangeCells);
 
       if (target || canHitBase) {
@@ -874,14 +1254,20 @@ export class BattleSim {
       if (cfg.spawnCount > 0) {
         for (let s = 0; s < cfg.spawnCount; s++) {
           const spawnCol = cfg.spawnCount >= 3 ? (col + s) % this.spec.cols : col;
-          const spawnY = customY ?? this.defaultSpawnY(cfg, self.id, s);
+          // 手动拖放多兵编队（从/众）时保留轻微前后排错位，防止完全叠在同一逻辑坐标点
+          const staggerOffset =
+            customY !== undefined && cfg.spawnCount > 1
+              ? ((s % 2 === 0 ? -1 : 1) * 0.11 * (self.id === 0 ? 1 : -1))
+              : 0;
+          const spawnY =
+            customY !== undefined ? this.clampY(customY + staggerOffset) : this.defaultSpawnY(cfg, self.id, s);
           const u = this.allocateUnit(cfg, self.id, spawnCol, spawnY);
           if (!u) break;
 
           if (cfg.skill.effectKey === 'ENTRY_SLAM_STUN') {
             for (let k = 0; k < enemyCount; k++) {
               const e = enemies[k];
-              if (e.hp > 0 && this.cellDistance(u, e) <= cfg.skill.radiusCells + 0.8) {
+              if (e.hp > 0 && this.cellDistance(u, e) <= cfg.skill.radiusCells) {
                 this.applyUnitDamage(e, cfg.skill.value, false);
                 if (e.cfg.skill.effectKey !== 'COLOSSUS_QUAKE') {
                   e.stunMs = Math.max(e.stunMs, cfg.skill.durationMs);
@@ -899,7 +1285,8 @@ export class BattleSim {
           allyCount,
           enemies,
           enemyCount,
-          col
+          col,
+          customY
         );
         this.emitEvent(
           SimEventType.SPELL_CAST,
@@ -925,11 +1312,13 @@ export class BattleSim {
     allyCount: number,
     enemies: UnitSlot[],
     enemyCount: number,
-    castCol: number
+    castCol: number,
+    castY?: number
   ): { col: number; y: number } {
     const sk = cfg.skill;
+    const isManual = self.mode === 'MANUAL_PLAYER';
     let fxCol = castCol;
-    let fxY = 2.5;
+    let fxY = castY ?? 2.5;
 
     switch (sk.effectKey) {
       case 'DOUBLE_NEXT_DEPLOY':
@@ -937,7 +1326,9 @@ export class BattleSim {
         fxY = self.id === 0 ? 1.1 : 3.9;
         break;
       case 'SINGLE_BURN': {
-        const tgt = this.findHighestThreat(enemies, enemyCount);
+        const tgt =
+          (isManual ? this.findHighestThreatInCol(enemies, enemyCount, castCol) : null) ??
+          this.findHighestThreat(enemies, enemyCount);
         if (tgt) {
           fxCol = tgt.col;
           fxY = tgt.y;
@@ -952,12 +1343,17 @@ export class BattleSim {
         break;
       }
       case 'SINGLE_HEAL_CLEANSE': {
-        const hurt = this.findMostInjured(allies, allyCount);
+        const hurt =
+          (isManual ? this.findMostInjuredInCol(allies, allyCount, castCol) : null) ??
+          this.findMostInjured(allies, allyCount);
         if (hurt) {
           fxCol = hurt.col;
           fxY = hurt.y;
           hurt.stunMs = 0;
           hurt.burnMs = 0;
+          hurt.burnDps = 0;
+          hurt.poisonMs = 0;
+          hurt.poisonDps = 0;
           this.healUnit(hurt, sk.value);
         } else {
           fxY = self.id === 0 ? 1.2 : 3.8;
@@ -965,11 +1361,13 @@ export class BattleSim {
         break;
       }
       case 'SINGLE_SUN_BLESS': {
-        const front = this.findFrontmostAlly(allies, allyCount, self.id);
+        const front =
+          (isManual ? this.findFrontmostAllyInCol(allies, allyCount, self.id, castCol) : null) ??
+          this.findFrontmostAlly(allies, allyCount, self.id);
         if (front) {
           fxCol = front.col;
           fxY = front.y;
-          front.shield += sk.value;
+          this.addUnitShield(front, sk.value, sk.durationMs > 0 ? sk.durationMs : 4000);
           front.frenzyBonus = Math.max(front.frenzyBonus, sk.extraParam);
           front.frenzyMs = Math.max(front.frenzyMs, sk.durationMs);
         }
@@ -999,13 +1397,13 @@ export class BattleSim {
         fxCol = 1;
         fxY = self.id === 0 ? 1.6 : 3.4;
         for (let i = 0; i < allyCount; i++) {
-          allies[i].shield += sk.value;
+          this.addUnitShield(allies[i], sk.value, sk.durationMs > 0 ? sk.durationMs : 8000);
         }
         break;
       case 'COLUMN_BURN': {
-        // 手动玩家优先尊重拖入列（若该列存在敌军直接灼烧该列，否则智能兜底至敌军最密列），并回传真实命中列给 VFX
+        // 手动玩家优先尊重拖入列（若该列存在敌军直接灼烧该列，否则智能兜底至敌军最密列防手滑空烧），并回传真实命中列给 VFX
         let targetCol = this.findDensestColumn(enemies, enemyCount);
-        if (self.mode === 'MANUAL_PLAYER') {
+        if (isManual) {
           let hasEnemyInCastCol = false;
           for (let i = 0; i < enemyCount; i++) {
             if (enemies[i].col === castCol || enemies[i].spansAllCols) {
@@ -1040,27 +1438,66 @@ export class BattleSim {
         this.damageCommander(enemy.id, sk.value * 0.25, cfg.id);
         break;
       case 'DETONATE_WOOD': {
+        // 彻底修复【焚】负联动：
+        // 1) 优先引爆敌方木阵（手动玩家优先 castCol）；
+        // 2) 友方木阵仅在其爆炸半径内确实存在敌军时才作为助燃锚点引爆（并消耗友方木栅/拒马换取 1.2x 爆发）；
+        // 3) 绝不再把远离敌军的己方后排/旁列木栅当成空大锚点！
         let woodAnchor: UnitSlot | null = null;
+        let bestWoodScore = -1;
         for (let i = 0; i < BattleSim.MAX_UNITS; i++) {
           const u = this.unitPool[i];
-          if (u.active && u.hp > 0 && u.isWood) {
+          if (!u.active || u.hp <= 0 || !u.isWood) continue;
+          const anchorCol = u.spansAllCols ? castCol : u.col;
+          let nearbyEnemies = 0;
+          for (let k = 0; k < enemyCount; k++) {
+            const e = enemies[k];
+            const d = e.spansAllCols
+              ? Math.abs(u.y - e.y)
+              : this.pointDistance(anchorCol, u.y, e.col, e.y);
+            if (d <= sk.radiusCells) nearbyEnemies++;
+          }
+          // 友方木阵周围若无任何敌军，绝不引爆以免空大
+          if (u.owner === self.id && nearbyEnemies === 0) continue;
+
+          let sc = nearbyEnemies * 20 + (u.owner === enemy.id ? 35 : 10);
+          if (isManual && (u.col === castCol || u.spansAllCols)) sc += 50;
+          if (sc > bestWoodScore) {
+            bestWoodScore = sc;
             woodAnchor = u;
-            break;
           }
         }
-        const center = woodAnchor ?? this.findClusterCenter(enemies, enemyCount);
+
         const mult = woodAnchor ? sk.extraParam : 1.0;
-        if (woodAnchor && woodAnchor.owner === enemy.id) {
-          this.applyUnitDamage(woodAnchor, sk.value * mult, true);
+        let centerPos: { col: number; y: number } | null = null;
+        if (woodAnchor) {
+          centerPos = { col: woodAnchor.spansAllCols ? castCol : woodAnchor.col, y: woodAnchor.y };
+          if (woodAnchor.owner === enemy.id) {
+            this.applyUnitDamage(woodAnchor, sk.value * mult, true);
+          } else if (!woodAnchor.spansAllCols) {
+            // 引爆己方单列【木/林】助燃（【森】跨三列巨墙仅灼损 30% 最大生命而不直接销毁）
+            this.applyUnitDamage(woodAnchor, woodAnchor.hp + woodAnchor.shield, true);
+          } else {
+            this.applyUnitDamage(woodAnchor, woodAnchor.maxHp * 0.3, true);
+          }
+        } else {
+          centerPos = this.resolveAimedOrClusterCenter(
+            enemies,
+            enemyCount,
+            isManual,
+            castCol,
+            castY,
+            sk.radiusCells
+          );
         }
-        if (center) {
-          fxCol = center.col;
-          fxY = center.y;
+
+        if (centerPos) {
+          fxCol = centerPos.col;
+          fxY = centerPos.y;
           for (let i = 0; i < enemyCount; i++) {
             const e = enemies[i];
             const dist = e.spansAllCols
-              ? Math.abs(center.y - e.y)
-              : this.pointDistance(center.col, center.y, e.col, e.y);
+              ? Math.abs(centerPos.y - e.y)
+              : this.pointDistance(centerPos.col, centerPos.y, e.col, e.y);
             if (e !== woodAnchor && dist <= sk.radiusCells) {
               this.applyUnitDamage(e, sk.value * mult, true);
             }
@@ -1078,7 +1515,9 @@ export class BattleSim {
         for (let i = 0; i < enemyCount; i++) {
           const e = enemies[i];
           e.shield = 0;
+          e.shieldMs = 0;
           e.frenzyMs = 0;
+          e.frenzyBonus = 0;
           e.weakenRatio = Math.max(e.weakenRatio, sk.value);
           e.weakenMs = Math.max(e.weakenMs, sk.durationMs);
           if (sk.extraParam > 0) {
@@ -1091,9 +1530,19 @@ export class BattleSim {
         break;
       case 'BETRAY_TOP_ATK': {
         let topEnemy: UnitSlot | null = null;
-        for (let i = 0; i < enemyCount; i++) {
-          const e = enemies[i];
-          if (e.atk > 0 && (!topEnemy || e.atk > topEnemy.atk)) topEnemy = e;
+        if (isManual) {
+          for (let i = 0; i < enemyCount; i++) {
+            const e = enemies[i];
+            if ((e.col === castCol || e.spansAllCols) && e.atk > 0 && (!topEnemy || e.atk > topEnemy.atk)) {
+              topEnemy = e;
+            }
+          }
+        }
+        if (!topEnemy) {
+          for (let i = 0; i < enemyCount; i++) {
+            const e = enemies[i];
+            if (e.atk > 0 && (!topEnemy || e.atk > topEnemy.atk)) topEnemy = e;
+          }
         }
         if (topEnemy) {
           fxCol = topEnemy.col;
@@ -1113,7 +1562,8 @@ export class BattleSim {
         for (let i = 0; i < allyCount; i++) {
           const a = allies[i];
           if (a.spansAllCols) continue;
-          const p = a.cfg.tier * 1000 + a.maxHp + a.atk * 4;
+          const colBonus = isManual && a.col === castCol ? 5000 : 0;
+          const p = colBonus + a.cfg.tier * 1000 + a.maxHp + a.atk * 4;
           if (p > bestPower) {
             bestPower = p;
             bestAlly = a;
@@ -1155,17 +1605,24 @@ export class BattleSim {
             a.stunMs = 0;
             a.rootMs = 0;
             a.burnMs = 0;
+            a.burnDps = 0;
+            a.poisonMs = 0;
+            a.poisonDps = 0;
             a.weakenMs = 0;
+            a.weakenRatio = 0;
             a.slowMs = 0;
+            a.slowRatio = 0;
             this.healUnit(a, sk.value);
             if (sk.extraParam > 0) {
-              a.shield += sk.extraParam;
+              this.addUnitShield(a, sk.extraParam, 8000);
             }
           }
         }
         break;
       case 'SEAL_SINGLE': {
-        const threat = this.findHighestThreat(enemies, enemyCount);
+        const threat =
+          (isManual ? this.findHighestThreatInCol(enemies, enemyCount, castCol) : null) ??
+          this.findHighestThreat(enemies, enemyCount);
         if (threat) {
           fxCol = threat.col;
           fxY = threat.y;
@@ -1205,13 +1662,23 @@ export class BattleSim {
         break;
       }
       case 'EXECUTE_GREATSWORD': {
-        const center = this.findClusterCenter(enemies, enemyCount);
+        const center = this.resolveAimedOrClusterCenter(
+          enemies,
+          enemyCount,
+          isManual,
+          castCol,
+          castY,
+          sk.radiusCells
+        );
         if (center) {
           fxCol = center.col;
           fxY = center.y;
           for (let i = 0; i < enemyCount; i++) {
             const e = enemies[i];
-            if (this.pointDistance(center.col, center.y, e.col, e.y) <= sk.radiusCells) {
+            const dist = e.spansAllCols
+              ? Math.abs(center.y - e.y)
+              : this.pointDistance(center.col, center.y, e.col, e.y);
+            if (dist <= sk.radiusCells) {
               this.applyUnitDamage(e, sk.value, false);
               if (e.hp > 0 && e.hp / e.maxHp <= sk.extraParam) {
                 this.applyUnitDamage(e, e.hp + e.shield, true);
@@ -1226,7 +1693,14 @@ export class BattleSim {
         break;
       }
       case 'ROOT_AOE': {
-        const center = this.findClusterCenter(enemies, enemyCount);
+        const center = this.resolveAimedOrClusterCenter(
+          enemies,
+          enemyCount,
+          isManual,
+          castCol,
+          castY,
+          sk.radiusCells
+        );
         if (center) {
           fxCol = center.col;
           fxY = center.y;
@@ -1246,7 +1720,14 @@ export class BattleSim {
         break;
       }
       case 'POISON_SWAMP': {
-        const center = this.findClusterCenter(enemies, enemyCount);
+        const center = this.resolveAimedOrClusterCenter(
+          enemies,
+          enemyCount,
+          isManual,
+          castCol,
+          castY,
+          sk.radiusCells
+        );
         if (center) {
           fxCol = center.col;
           fxY = center.y;
@@ -1256,8 +1737,8 @@ export class BattleSim {
               ? Math.abs(center.y - e.y)
               : this.pointDistance(center.col, center.y, e.col, e.y);
             if (dist <= sk.radiusCells) {
-              e.burnDps = Math.max(e.burnDps, sk.value);
-              e.burnMs = Math.max(e.burnMs, sk.durationMs);
+              e.poisonDps = Math.max(e.poisonDps, sk.value);
+              e.poisonMs = Math.max(e.poisonMs, sk.durationMs);
               e.slowRatio = Math.max(e.slowRatio, sk.extraParam);
               e.slowMs = Math.max(e.slowMs, sk.durationMs);
             }
@@ -1408,22 +1889,50 @@ export class BattleSim {
     return best;
   }
 
+  private addUnitShield(target: UnitSlot, amount: number, durationMs: number): void {
+    if (amount <= 0) return;
+    target.shield += amount;
+    target.shieldMs = Math.max(target.shieldMs, durationMs);
+  }
+
+  private countNearbyAllies(target: UnitSlot, radius: number): number {
+    const r = radius > 0 ? radius : 2.0;
+    let count = 0;
+    for (let i = 0; i < BattleSim.MAX_UNITS; i++) {
+      const u = this.unitPool[i];
+      if (!u.active || u.hp <= 0 || u.owner !== target.owner) continue;
+      if (this.cellDistance(target, u) <= r) count++;
+    }
+    return count;
+  }
+
   private applyUnitDamage(target: UnitSlot, rawDmg: number, isTrueDamage: boolean): void {
     if (!target.active || target.hp <= 0 || rawDmg <= 0) return;
     let dmg = rawDmg;
 
-    if (
-      !isTrueDamage &&
-      target.cfg.skill.effectKey === 'PHALANX_AURA' &&
-      this.rawOwnerCount[target.owner] >= target.cfg.skill.extraParam
-    ) {
-      dmg *= 1 - target.cfg.skill.value;
+    if (!isTrueDamage) {
+      if (target.cfg.armorType === 'HEAVY') {
+        dmg *= 0.92;
+      } else if (target.cfg.armorType === 'STRUCTURE') {
+        dmg *= 0.9;
+      }
+
+      if (
+        target.cfg.skill.effectKey === 'PHALANX_AURA' &&
+        this.countNearbyAllies(target, target.cfg.skill.radiusCells) >= target.cfg.skill.extraParam
+      ) {
+        dmg *= 1 - target.cfg.skill.value;
+      }
     }
 
     if (!isTrueDamage && target.shield > 0) {
       const absorbed = Math.min(target.shield, dmg);
       target.shield -= absorbed;
       dmg -= absorbed;
+      if (target.shield <= 0) {
+        target.shield = 0;
+        target.shieldMs = 0;
+      }
     }
 
     const loss = Math.min(target.hp, dmg);
@@ -1462,12 +1971,13 @@ export class BattleSim {
     }
   }
 
-  private damageCommander(sideId: 0 | 1, dmg: number, sourceWordId: string): void {
+  private damageCommander(sideId: 0 | 1, dmg: number, sourceWordId: string, silentTick = false): void {
     if (dmg <= 0 || this.phase === MatchPhase.FINISHED) return;
     const side = this.sides[sideId];
+    const prevIntHp = Math.ceil(side.commanderHp);
     side.commanderHp -= dmg;
 
-    // 玩家首次濒死触发【镇纸护印】1 血慢动作救赎弹窗
+    // 玩家首次濒死触发【镇纸护印】1 血慢动作救赎弹窗（含第 5 波结束后的加时死斗期）
     if (
       side.commanderHp <= 0 &&
       this.enableRescueFreeze &&
@@ -1481,17 +1991,21 @@ export class BattleSim {
       return;
     }
 
-    this.emitEvent(
-      SimEventType.COMMANDER_DAMAGED,
-      sideId,
-      0,
-      0,
-      sourceWordId,
-      1,
-      sideId === 0 ? 0 : 5,
-      dmg,
-      Math.max(0, side.commanderHp)
-    );
+    // 加时天火每 100ms 持续扣血仅在跨越 60 点整数阈值或致死时发飘字事件，避免每帧刷屏震动
+    const nextIntHp = Math.max(0, Math.ceil(side.commanderHp));
+    if (!silentTick || side.commanderHp <= 0 || Math.floor(prevIntHp / 60) !== Math.floor(nextIntHp / 60)) {
+      this.emitEvent(
+        SimEventType.COMMANDER_DAMAGED,
+        sideId,
+        0,
+        0,
+        sourceWordId,
+        1,
+        sideId === 0 ? 0 : 5,
+        silentTick ? Math.max(15, Math.round(dmg * 6)) : dmg,
+        Math.max(0, side.commanderHp)
+      );
+    }
 
     if (side.commanderHp <= 0) {
       side.commanderHp = 0;
@@ -1553,12 +2067,15 @@ export class BattleSim {
         slot.maxHp = cfg.hp;
         slot.atk = cfg.atk;
         slot.shield = 0;
+        slot.shieldMs = 0;
         slot.atkTimerMs = Math.round(cfg.attackIntervalMs * 0.35);
         slot.skillTimerMs = cfg.skill.cooldownMs > 0 ? cfg.skill.cooldownMs : 0;
         slot.stunMs = 0;
         slot.rootMs = 0;
         slot.burnDps = 0;
         slot.burnMs = 0;
+        slot.poisonDps = 0;
+        slot.poisonMs = 0;
         slot.weakenRatio = 0;
         slot.weakenMs = 0;
         slot.frenzyBonus = 0;
@@ -1598,6 +2115,96 @@ export class BattleSim {
     ev.y = y;
     ev.value = value;
     ev.extra = extra;
+  }
+
+  private findHighestThreatInCol(slice: UnitSlot[], count: number, col: number): UnitSlot | null {
+    let best: UnitSlot | null = null;
+    let bestVal = -1;
+    for (let i = 0; i < count; i++) {
+      const u = slice[i];
+      if (u.hp <= 0 || (u.col !== col && !u.spansAllCols)) continue;
+      const v = u.atk * 3 + u.hp;
+      if (v > bestVal) {
+        bestVal = v;
+        best = u;
+      }
+    }
+    return best;
+  }
+
+  private findMostInjuredInCol(slice: UnitSlot[], count: number, col: number): UnitSlot | null {
+    let best: UnitSlot | null = null;
+    let lowestRatio = 1.0;
+    for (let i = 0; i < count; i++) {
+      const u = slice[i];
+      if (u.hp <= 0 || u.hp >= u.maxHp || (u.col !== col && !u.spansAllCols)) continue;
+      const r = u.hp / u.maxHp;
+      if (r < lowestRatio) {
+        lowestRatio = r;
+        best = u;
+      }
+    }
+    return best;
+  }
+
+  private findFrontmostAllyInCol(slice: UnitSlot[], count: number, owner: 0 | 1, col: number): UnitSlot | null {
+    let best: UnitSlot | null = null;
+    for (let i = 0; i < count; i++) {
+      const u = slice[i];
+      if (u.hp <= 0 || (u.col !== col && !u.spansAllCols)) continue;
+      if (!best || (owner === 0 ? u.y > best.y : u.y < best.y)) best = u;
+    }
+    return best;
+  }
+
+  /**
+   * 手动玩家投放范围法术（焚/昭/困/沼）时：
+   * 1) 若玩家指定了 (castCol, castY) 且其作用半径内存在敌军，精准以玩家落点为圆心结算（实现真正“指哪打哪”）；
+   * 2) 若仅命中该列敌军，则以该列敌军中心结算；
+   * 3) 若所选区域空无一人，智能兜底至敌军最密集簇，避免手滑空大。
+   */
+  private resolveAimedOrClusterCenter(
+    enemies: UnitSlot[],
+    enemyCount: number,
+    isManual: boolean,
+    castCol: number,
+    castY: number | undefined,
+    radius: number
+  ): { col: number; y: number } | null {
+    if (enemyCount <= 0) return null;
+    if (isManual) {
+      if (castY !== undefined) {
+        for (let i = 0; i < enemyCount; i++) {
+          const e = enemies[i];
+          if (e.hp <= 0) continue;
+          const dist = e.spansAllCols
+            ? Math.abs(castY - e.y)
+            : this.pointDistance(castCol, castY, e.col, e.y);
+          if (dist <= radius) {
+            return { col: castCol, y: castY };
+          }
+        }
+      }
+      let colBest: UnitSlot | null = null;
+      let colBestNeighbors = -1;
+      for (let i = 0; i < enemyCount; i++) {
+        const cand = enemies[i];
+        if (cand.hp <= 0 || (cand.col !== castCol && !cand.spansAllCols)) continue;
+        let n = 0;
+        for (let j = 0; j < enemyCount; j++) {
+          if (enemies[j].hp > 0 && this.cellDistance(cand, enemies[j]) <= radius) n++;
+        }
+        if (n > colBestNeighbors) {
+          colBestNeighbors = n;
+          colBest = cand;
+        }
+      }
+      if (colBest) {
+        return { col: castCol, y: colBest.y };
+      }
+    }
+    const cluster = this.findClusterCenter(enemies, enemyCount);
+    return cluster ? { col: cluster.col, y: cluster.y } : null;
   }
 
   private findHighestThreat(slice: UnitSlot[], count: number): UnitSlot | null {
@@ -1722,6 +2329,8 @@ export class BattleSim {
       bench: [],
       doubleNextDeploy: false,
       rescueUsed: false,
+      omniUsedCount: 0,
+      aiSpellTimerMs: 0,
       graveyardWordIds: new Array<string>(BattleSim.MAX_GRAVEYARD).fill(''),
       graveyardCols: new Array<number>(BattleSim.MAX_GRAVEYARD).fill(0),
       graveyardCount: 0,
@@ -1741,12 +2350,15 @@ export class BattleSim {
       maxHp: 0,
       atk: 0,
       shield: 0,
+      shieldMs: 0,
       atkTimerMs: 0,
       skillTimerMs: 0,
       stunMs: 0,
       rootMs: 0,
       burnDps: 0,
       burnMs: 0,
+      poisonDps: 0,
+      poisonMs: 0,
       weakenRatio: 0,
       weakenMs: 0,
       frenzyBonus: 0,
