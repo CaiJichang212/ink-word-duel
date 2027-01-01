@@ -11,7 +11,8 @@
     "test": "vitest run",
     "sim": "tsx tools/monte_carlo_sim.ts",
     "sim:10k": "tsx tools/monte_carlo_sim.ts --games=10000 --seed=2027",
-    "sim:gate0": "tsx tools/monte_carlo_sim.ts --advanced --games=10000 --seed=2027"
+    "sim:gate0": "tsx tools/monte_carlo_sim.ts --advanced --games=10000 --seed=2027",
+    "qa:docs": "python3 tools/qa_docs_hygiene.py"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
